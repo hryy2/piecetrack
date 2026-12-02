@@ -1,0 +1,243 @@
+"""手画表格的行列检测。真实照片逼出来的六个教训都写在这里了。
+
+通路:摆正 -> 找竖线 -> 定表格范围 -> 连通域取字块 -> 按中心聚成行
+"""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'e2e'))
+from paths import model as _model, out as _out
+import cv2, numpy as np
+
+# ---------- 基础 ----------
+def load(path, long_side=1600):
+    img = cv2.imread(path)
+    s = long_side / max(img.shape[:2])
+    return cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+
+def binar(img):
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    g = cv2.GaussianBlur(g, (5,5), 0)
+    return cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                 cv2.THRESH_BINARY_INV, 61, 10)
+
+def skew(bw):
+    """教训 1:纸只歪 1~2 度,但形态学的水平长核就完全失效了
+    (350px 的核在 2.3° 下漂移 14px)。所以先用 Hough 量角度摆正。
+    取中位数,作废的波浪线等离群段影响不到它。"""
+    h, w = bw.shape
+    segs = cv2.HoughLinesP(bw, 1, np.pi/720, 80, minLineLength=int(w*0.15), maxLineGap=12)
+    if segs is None: return 0.0
+    a = [d for x1,y1,x2,y2 in segs.reshape(-1,4)
+         if abs(d := (np.degrees(np.arctan2(y2-y1,x2-x1))+90)%180-90) < 25]
+    return float(np.median(a)) if a else 0.0
+
+def rot(img, ang):
+    h, w = img.shape[:2]
+    M = cv2.getRotationMatrix2D((w/2,h/2), ang, 1.0)
+    return cv2.warpAffine(img, M, (w,h), flags=cv2.INTER_LINEAR,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+# ---------- 竖线 ----------
+def vlines(bw, min_frac=0.22):
+    p = bw.sum(0).astype(float)
+    p = p - cv2.GaussianBlur(p.reshape(-1,1),(1,101),0).ravel()
+    thr, out, i = p.max()*min_frac, [], 0
+    while i < len(p):
+        if p[i] > thr:
+            j = i
+            while j < len(p) and p[j] > thr: j += 1
+            out.append(int(i+np.argmax(p[i:j]))); i = j
+        else: i += 1
+    gap, m = int(bw.shape[1]*0.025), []
+    for q in out:
+        if m and q-m[-1] < gap: m[-1] = q if p[q] > p[m[-1]] else m[-1]
+        else: m.append(q)
+    return m
+
+def solid_v(bw, xs, y0, y1, need=0.30):
+    """真竖线 vs「一整列对齐的字」。
+    用竖核开运算验:一列 套、一列 色 撑不过 75 像素的竖核,一条线能。
+    (直接量连续度不行 —— 高分辨率缩图后笔画变细,二值化会把线打断,
+     真线的连续度也只有 0.3~0.6,和字堆分不开。)"""
+    H = y1 - y0
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(25, int(H*0.06))))
+    vl = cv2.morphologyEx(bw[y0:y1], cv2.MORPH_OPEN, k)
+    out = []
+    for x in xs:
+        if (vl[:, max(0,x-2):x+3].max(1) > 0).mean() >= need: out.append(x)
+    return out
+
+def table_box(bw, xs):
+    """教训 2:表格范围要由竖线自己的 y 跨度定,不能靠亮度找纸 ——
+    半边在阴影里时亮区只框到一半,会切掉真实的行。
+    跨度用分位数,不用「最长连续段」:线淡的地方会断,连续段只取到一截。"""
+    ex = []
+    for x in xs:
+        ys = np.flatnonzero(bw[:, max(0,x-3):x+4].max(1) > 0)
+        # 教训 10:这里不能用 2%/98% 分位数裁 —— 手画的线断断续续,
+        # 分位数会把两头裁掉,表格上下各少算一两行。取实际端点。
+        ex.append((int(ys.min()), int(ys.max())) if len(ys) >= 20 else (0, bw.shape[0]))
+    return (min(xs), int(np.median([e[0] for e in ex])),
+            max(xs), int(np.median([e[1] for e in ex])))
+
+# ---------- 去线 ----------
+def hrules(sub, W, H, K=8, cover=0.6):
+    """分段找横线。返回 (线的像素图, 线的 y 列表,相对 sub)。
+
+    教训 17:照片里的纸是**弯的**。整幅宽度的横核,要求一条线在
+    九百像素上都落在同一排像素里;可手机拍本子,中间平、上下翘 ——
+    实测家人 3.jpg 十五条线全在纸上,中间几条起伏只有 3~7px,
+    最上和最下的弯了 20~29px。于是只有中间五条被认出来,
+    其余十条「不存在」,却又作为线头留在图上冒充文字:
+    行距只好靠那五条外推,一路漂,第一行的「248」就被劈成两半。
+
+    一段一百来像素里,线是直的。所以分段开运算,再把各段连成一条;
+    跨过大部分段的才算一条表格线(一个字的横笔连不过两段)。
+    """
+    sw = max(40, W // K)
+    k = max(15, int(sw*0.6))
+    ker = cv2.getStructuringElement(cv2.MORPH_RECT, (k, 1))
+    hl = np.zeros_like(sub)
+    cand = []
+    for s in range(K):
+        a, b = s*sw, (s+1)*sw if s < K-1 else W
+        # 窗口向两边各放宽一个核,免得开运算在段边上啃掉线头
+        wa, wb = max(0, a-k), min(W, b+k)
+        op = cv2.morphologyEx(sub[:, wa:wb], cv2.MORPH_OPEN, ker)
+        hl[:, a:b] = op[:, a-wa:a-wa+(b-a)]
+        prof = op.sum(1) / 255.0
+        on = prof > (wb-wa)*0.55
+        ys, i = [], 0
+        while i < H:
+            if on[i]:
+                j = i
+                while j < H and on[j]: j += 1
+                ys.append((i+j)//2); i = j
+            else: i += 1
+        cand.append(ys)
+    # 连链:同一条线在相邻段里的 y 不会差太多(弯也是慢慢弯的)
+    tol = max(12, int(H*0.02))
+    used = [[False]*len(c) for c in cand]
+    out = []
+    for s in range(K):
+        for i, y in enumerate(cand[s]):
+            if used[s][i]: continue
+            chain = [y]; used[s][i] = True; cur = y
+            for t in range(s+1, K):
+                best, bj = None, None
+                for j, y2 in enumerate(cand[t]):
+                    if used[t][j]: continue
+                    if abs(y2-cur) <= tol and (best is None or abs(y2-cur) < abs(best-cur)):
+                        best, bj = y2, j
+                if best is None: break
+                used[t][bj] = True; chain.append(best); cur = best
+            if len(chain) >= max(2, int(K*cover)):
+                out.append(int(round(float(np.mean(chain)))))
+    return hl, sorted(out)
+
+def strip_lines(bw, box):
+    """教训 7(最要命的一个):整张表格是**一个**连通域 ——
+    横线竖线连成骨架,所有碰到线的字都被吸进去。被划掉那行的字贴着线,
+    于是跟着整块一起被滤掉,那一行凭空消失。
+
+    所以连通域之前必须先减掉线。摆正之后形态学直核又能用了
+    (当初失效就是因为纸歪 1~2 度)。
+
+    返回 (去线后的图, 横贯线的 y 位置)。"""
+    x0,y0,x1,y1 = box
+    sub = bw[y0:y1, x0:x1]; W,H = x1-x0, y1-y0
+    vk = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15,int(H*0.06))))
+    hl, ys = hrules(sub, W, H)
+    ys = [y0 + y for y in ys]
+    vl = cv2.morphologyEx(sub, cv2.MORPH_OPEN, vk)
+    lines = cv2.dilate(cv2.bitwise_or(hl,vl), np.ones((3,3),np.uint8))
+    clean = cv2.bitwise_and(sub, cv2.bitwise_not(lines))
+    # 减线会把跨线的笔画切断,轻微闭运算接回来
+    # 教训 11:这里只能用「竖向」的核。横线是竖向切断笔画的,竖核就能接回来;
+    # 用 3x3 方核会把横向相邻的两个数字粘成一块 —— 54 变成一个连通域,
+    # 再怎么切都切不准
+    clean = cv2.morphologyEx(clean, cv2.MORPH_CLOSE, np.ones((5,1),np.uint8))
+    full = np.zeros_like(bw); full[y0:y1, x0:x1] = clean   # 保持全图尺寸,
+    clean = full                                           # 省得局部/绝对坐标搞混
+    return clean, ys
+
+# ---------- 字块 ----------
+def glyphs(clean, box):
+    """教训 3:按形状筛,别按墨量筛。淡线断成碎片后墨量很低,
+    阈值滤不掉,但形状骗不了人。(线已在 strip_lines 里减掉,这里只剩收尾。)"""
+    x0,y0,x1,y1 = box
+    W, H = x1-x0, y1-y0
+    n,_,st,_ = cv2.connectedComponentsWithStats(clean, 8)
+    gs = []
+    for i in range(1,n):
+        x,y,w,h,a = st[i]
+        if a < 25 or h < 10: continue
+        if h > H*0.15: continue                 # 又细又高 = 没减干净的竖线
+                                                # (不能按高宽比挡,会误杀数字 1)
+        if w > W*0.30 and h < 22: continue      # 又扁又宽 = 没减干净的横线
+        if w > 6*h: continue                    # 极扁 = 线段碎片
+        gs.append((y0+y, y0+y+h))
+    return gs
+
+def rows_of(gs):
+    """教训 5:按字块「中心」聚类。用区间上界做单链会串珠 ——
+    簇的下边界被高字块一路顶下去,下一行就够得着,最后并成一行。
+
+    教训 6:表格的两行不可能在竖直方向重叠。重叠就是同一行被劈开了,合回去。"""
+    if not gs: return []
+    mh = np.median([b-a for a,b in gs])
+    gs = sorted(gs, key=lambda t:(t[0]+t[1])/2)
+    ctr = lambda t: (t[0]+t[1])/2
+    groups, cur = [], [gs[0]]
+    for g in gs[1:]:
+        if ctr(g)-ctr(cur[-1]) <= mh*0.80: cur.append(g)
+        else: groups.append(cur); cur=[g]
+    groups.append(cur)
+    bands = [(min(a for a,_ in c), max(b for _,b in c)) for c in groups]
+    out = []
+    for b in bands:
+        if out and b[0] < out[-1][1]: out[-1] = (out[-1][0], max(out[-1][1], b[1]))
+        else: out.append(b)
+    return out
+
+def regular(rows):
+    """教训 8:表格的行距是均匀的 —— 这是最硬的先验,拿来收尾。
+    比中位行距近得多的两行,是同一行被劈开了,合回去;
+    比中位行高矮得多的,是碎块,丢掉。"""
+    if len(rows) < 3: return rows
+    ctr = lambda r: (r[0]+r[1])/2
+    pitch = float(np.median(np.diff([ctr(r) for r in rows])))
+    out = [rows[0]]
+    for r in rows[1:]:
+        if ctr(r) - ctr(out[-1]) < pitch*0.35:
+            out[-1] = (out[-1][0], max(out[-1][1], r[1]))
+        else: out.append(r)
+    mh = float(np.median([b-a for a,b in out]))
+    return [r for r in out if r[1]-r[0] >= mh*0.50]
+
+# ---------- 总入口 ----------
+def analyse(path):
+    img = load(path); img = rot(img, skew(binar(img))); bw = binar(img)
+    xs  = vlines(bw)
+    box = table_box(bw, xs)
+    clean, hys = strip_lines(bw, box)
+    rows = regular(rows_of(glyphs(clean, box)))
+    # 作废判据:横贯线压在文字行上 = 作废;落在两行之间 = 表格线
+    out = [(a, b, any(a+4 <= y <= b-4 for y in hys)) for a,b in rows]
+    return dict(img=img, bw=bw, clean=clean, xs=xs, box=box, rows=out, hlines=hys)
+
+if __name__ == "__main__":
+    for p,name,exp in [("/mnt/user-data/uploads/6bd22ef8-image.jpg","狗罩(放平)",12),
+                       ("/mnt/user-data/uploads/63fe29cb-image.jpg","英文版",11),
+                       ("/mnt/user-data/uploads/c201b657-image.jpg","中文第四版",10)]:
+        r = analyse(p)
+        x0,y0,x1,y1 = r["box"]; h = r["bw"].shape[0]
+        nv = sum(1 for *_ ,v in r["rows"] if v)
+        vis = r["img"].copy()
+        for x in r["xs"]: cv2.line(vis,(x,y0),(x,y1),(0,0,255),2)
+        for a,b,void in r["rows"]:
+            cv2.rectangle(vis,(x0,a),(x1,b),(0,0,230) if void else (255,120,0),3)
+        cv2.imwrite(str(_out(f"final_{name}.png")), vis)
+        n = len(r["rows"])
+        print(f"{name:12s} {len(r['xs'])} 条竖线 -> {len(r['xs'])+1} 列"
+              f"   行 {n}/{exp} {'✅' if n==exp else '❌'}   其中作废 {nv} 行")

@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""把通路的输出翻成前端 `initialData.ts` 里那套形状。
+
+前端的模型和后端有三处对不上,这里只能**老实翻译 + 把对不上的地方标出来**,
+不能悄悄捏合 —— 工钱算错是不能用「字段映射」解释的。
+
+对不上的地方(详见 docs/frontend-gap.md):
+
+1. **工价的键不一样。** 前端 `RateEntry{item, unit, rate}` 假设单价 = f(品类, 单位)。
+   真实情况是两本账两套键:6 列产品账 单价 = f(品类, **规格**),
+   5 列颜色账 单价 = f(**单位**)。前端的 `unit` 槽位装的是「第二个计价键」,
+   在产品账里那其实是规格(70×190),不是单位。
+   这里按「第二计价键」填进 unit,并在 `rateKeyName` 里说明它到底是什么。
+2. **日期。** 前端要一个 ISO 日期,账本上只有月和日,**没有年**。
+   年份由调用方给(?year=),读不出月或日就留空并标记需复核 —— 不拿今年去猜。
+3. **颜色/品类是中文。** 前端的 options 是英文。每个值同时给 `value`(原文)
+   和 `display`(按 `lang` 给的显示名),字段定义里的 options 也跟着走,
+   前端拿哪个显示都行。
+"""
+import hashlib
+
+ITEM_EN  = {"防潮垫":"Moisture mat", "狗罩":"Dog cover", "雪挡":"Snow guard",
+            "防尘罩":"Dust cover", "保温桶":"Insulated bucket"}
+COLOR_EN = {"黑":"Black","白":"White","灰":"Grey","红":"Red","黄":"Yellow",
+            "蓝":"Navy","绿":"Green","紫":"Purple","粉":"Pink","咖":"Coffee",
+            "米":"Natural","卡其黄":"Khaki"}
+UNIT_EN  = {"套":"set","方":"sq m","条":"strip","张":"sheet","个":"pc"}
+
+def _en(v, table):
+    if not v: return v
+    if v in table: return table[v]
+    if v.endswith("色") and v[:-1] in table: return table[v[:-1]]
+    return v
+
+def display(field, v, lang):
+    if lang != "en": return v
+    return {"ITEM": lambda x: _en(x, ITEM_EN),
+            "COLOR": lambda x: _en(x, COLOR_EN),
+            "UNIT": lambda x: _en(x, UNIT_EN)}.get(field, lambda x: x)(v)
+
+# 后端列名 -> 前端 field key
+KEY = {"MONTH":"date", "DAY":"date", "ITEM":"item", "SIZE":"size",
+       "QTY":"qty", "UNIT":"unit", "COLOR":"colour", "PRICE":"writtenRate"}
+
+def field_defs(schema, lang="zh"):
+    """前端的 FieldDefinition[]。**由后端 schema 生成**,不在前端写死 ——
+    两本账字段不同,写死就得改前端代码。"""
+    from rates import ITEMS, ALL_SIZES, UNITS
+    import pipeline as P
+    out = [{"id":"f_date","name":"Date","key":"date","type":"date",
+            "isRateKey":False,"category":"recognition","required":True,
+            "helpText":"账本上的月/日(年份由系统补)"}]
+    if "ITEM" in schema:
+        out.append({"id":"f_item","name":"Item","key":"item","type":"select",
+                    "options":[display("ITEM",i,lang) for i in ITEMS],
+                    "isRateKey":True,"category":"recognition","required":True,
+                    "helpText":"品类(第一计价键)"})
+    if "SIZE" in schema:
+        out.append({"id":"f_size","name":"Size","key":"size","type":"select",
+                    "options":ALL_SIZES,"isRateKey":True,"category":"recognition",
+                    "required":False,"helpText":"规格(第二计价键);雪挡这类产品本来就没有规格"})
+    out.append({"id":"f_qty","name":"Qty","key":"qty","type":"number",
+                "isRateKey":False,"category":"recognition","required":True,
+                "helpText":"数量,可以写成 1+1+1"})
+    if "UNIT" in schema:
+        out.append({"id":"f_unit","name":"Unit","key":"unit","type":"select",
+                    "options":[display("UNIT",u,lang) for u in UNITS],
+                    "isRateKey":True,"category":"recognition","required":True,
+                    "helpText":"单位(颜色账的计价键)"})
+    if "COLOR" in schema:
+        out.append({"id":"f_colour","name":"Colour","key":"colour","type":"select",
+                    "options":[display("COLOR",c,lang) for c in P.COLORS if len(c)>1],
+                    "isRateKey":False,"category":"recognition","required":False})
+    if "PRICE" in schema:
+        out.append({"id":"f_wrate","name":"Rate on page","key":"writtenRate","type":"text",
+                    "isRateKey":False,"category":"recognition","required":False,
+                    "helpText":"账上写的单价。**不用来算钱**,只和工价表对账"})
+    out += [{"id":"f_batch","name":"Material batch","key":"batch","type":"text",
+             "isRateKey":False,"category":"note","required":False,
+             "helpText":"人工填,照片上没有"},
+            {"id":"f_qc","name":"QC remarks","key":"qc","type":"text",
+             "isRateKey":False,"category":"note","required":False,
+             "helpText":"人工填,照片上没有"}]
+    return out
+
+def rate_table(lang="zh"):
+    """前端的 RateEntry[]。注意 `unit` 槽位装的是「第二计价键」,
+    产品账里那是规格不是单位 —— 用 rateKeyName 说明。"""
+    from rates import RATE, RATE_UNIT, STATUS
+    out = []
+    for (item, size), p in sorted(RATE.items()):
+        out.append({"id": f"r_{hashlib.md5(f'{item}|{size}'.encode()).hexdigest()[:8]}",
+                    "item": display("ITEM", item, lang), "itemRaw": item,
+                    "unit": size or "—", "rateKeyName": "size",
+                    "rate": p, "confirmed": STATUS.get((item,size),"guess")=="confirmed",
+                    "description": f"{item} {size}".strip()})
+    for (item, u), p in sorted(RATE_UNIT.items()):
+        out.append({"id": f"r_{hashlib.md5(f'{item}|{u}'.encode()).hexdigest()[:8]}",
+                    "item": display("ITEM", item, lang), "itemRaw": item,
+                    "unit": display("UNIT", u, lang),
+                    "rateKeyName": "unit", "rate": p,
+                    "confirmed": STATUS.get((item,u),"guess")=="confirmed",
+                    "description": f"{item} 按单位计价:{u}"})
+    return out
+
+def _date(rec, year, period_month=None):
+    """账本上只有月和日,年份从**结算周期**来,不从账本来。
+
+    用户问要不要在账本上加一栏年份 —— 不用:
+    整本每页都写同一个年份是白写的功夫,而前端本来就有 PeriodConfig.year。
+    一页是归到哪个周期结算的,年份就是那个周期的年份。
+
+    唯一要当心的是跨年:1 月结算时收到一页写着「12 月」,那是去年 12 月。
+    唯一要当心的是跨年:1 月结算时收到一页写着「12 月」,那是去年 12 月。
+    账不会提前记,所以账页月份**比周期月份大**就说明是去年的。
+    留一个月的宽限(月底跨月结算、时区差),大 2 个月以上才退年。"""
+    m, d = rec.get("MONTH",""), rec.get("DAY","")
+    if not (m.isdigit() and d.isdigit()): return "", False
+    mm, y = int(m), year
+    if period_month and mm - period_month >= 2: y -= 1
+    try:
+        from datetime import date; date(y, mm, int(d))
+    except ValueError:
+        return "", False                      # 13 月、2 月 30 号这种,读错了,别编一个日期出来
+    return f"{y:04d}-{mm:02d}-{int(d):02d}", True
+
+def page(recs, settled, schema, cols, rows_y, img_shape, *,
+         page_id, worker_id, worker_name, image_url, scanned_at,
+         year, period_month=None, page_item="", lang="zh", review_below=0.90):
+    """一页 -> 前端的 ScannedPage。"""
+    H, W = img_shape[:2]
+    out_rows, flagged = [], False
+    for i, (rec, s) in enumerate(zip(recs, settled["记录"])):
+        conf = rec.get("_置信度", {})
+        ra, rb = rec.get("_y", (0, 0))
+        fields, low = {}, []
+        iso, ok = _date(rec, year, period_month)
+        dconf = min([conf.get(k, 0.0) for k in ("MONTH","DAY") if k in schema] or [0.0])
+        fields["date"] = {"value": iso, "confidence": round(dconf, 3)}
+        if not ok: low.append("date")
+        if page_item and "ITEM" not in schema:
+            # 颜色账整本是同一样东西,品类写在本子上不写在行里 —— 补回每一行
+            fields["item"] = {"value": display("ITEM", page_item, lang),
+                              "raw": page_item, "confidence": 1.0, "source": "page"}
+        for name in schema:
+            if name in ("MONTH","DAY"): continue
+            v = rec.get(name, ""); c = round(conf.get(name, 0.0), 3)
+            fields[KEY[name]] = {"value": display(name, v, lang), "raw": v, "confidence": c}
+            if v and c < review_below: low.append(KEY[name])
+        r = {"rowId": f"{page_id}_r{i+1}", "lineLabel": str(i+1),
+             "boundingBox": {"x": round(cols[0][0]/W, 4), "y": round(ra/H, 4),
+                             "w": round((cols[-1][1]-cols[0][0])/W, 4),
+                             "h": round((rb-ra)/H, 4)},
+             "fields": fields, "notes": {"batch": "", "qc": ""},
+             "void": bool(s.get("作废")), "needsReview": low or s.get("金额") is None,
+             "reviewFields": sorted(set(low)),
+             "qty": s.get("数量"), "rate": s.get("单价"), "amount": s.get("金额"),
+             "explain": s.get("说明")}
+        if "SIZE" in schema and rec.get("SIZE"): r["dimensions"] = rec["SIZE"]
+        if "+" in rec.get("QTY", ""): r["qtyBreakdown"] = rec["QTY"].replace("+", " + ")
+        flagged = flagged or bool(r["needsReview"])
+        out_rows.append(r)
+    return {"pageId": page_id, "workerId": worker_id, "workerName": worker_name,
+            "notebookLabel": f"{worker_name} · {scanned_at[:10]}",
+            "imageUrl": image_url,
+            "status": "flagged" if flagged else "approved",
+            "scannedAt": scanned_at, "rows": out_rows,
+            "total": settled["合计"], "autoPassed": settled["自动通过"],
+            "needsReview": settled["需人工复核"],
+            "unconfirmedRates": settled.get("单价待确认", []),
+            "notice": settled.get("提醒")}

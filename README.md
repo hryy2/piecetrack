@@ -2,7 +2,12 @@
 
 Reads handwritten piece-rate production records from a photograph and turns them into a payroll settlement, with a human checking the parts the model is unsure about.
 
-The character recognition model is trained on handwriting I collected and labelled myself. On writers the model had never seen, it reads **93.1%** of Chinese characters and **86.7%** of Latin letters correctly. With a confidence threshold at 0.80 it passes about half the characters on its own and is wrong about one in 290 of them; the rest are flagged for a person to check.
+The character recognition model is trained on handwriting I collected and labelled myself. On writers
+the model had never seen it reads **92.5%** of Chinese characters and **86.7%** of Latin letters.
+
+Reading whole pages is the harder half. End to end — photograph in, wages out — on five pages written
+by people the model had never seen: **84.5% of cells correct, 5 of 5 pages row-aligned**, and 21% of
+cells cleared for auto-approval at zero measured errors. The rest are flagged for a person to check.
 
 ---
 
@@ -98,8 +103,16 @@ Test writers were chosen to span both template versions and both collection roun
 | Model | Validation | Test (unseen writers) |
 | --- | --- | --- |
 | Chinese, 36 classes | 99.8% | **93.1%** |
+| Chinese, 41 classes *(shipping)* | 99.5% | **92.5%** |
 | Latin, 52 classes | 93.3% | **86.7%** |
 | Latin, case-insensitive | — | **88.8%** |
+
+The five extra Chinese classes are products the original template never collected. Putting four to ten
+samples of each into the model cost 2.8 points across every other class — too few samples to hold a
+class up, and enough to disturb what the rest share. Printing one more collection sheet and gathering
+48 samples each recovered almost all of it. **Those five classes have samples from a single writer, so
+their behaviour on an unfamiliar hand is unmeasured** — stated here because the headline number does
+not show it.
 
 The gap between 99.8% and 93.1% is the cost of meeting a new hand. Both sets are unseen data; the only difference is that the test set contains unseen *people*. A random split would have reported the first number.
 
@@ -136,6 +149,153 @@ At 0.80 the amount of checking a person has to do halves, and roughly one error 
 
 This settles the interface: not *which rows can be skipped* — requiring all six characters of a row to clear 0.80 would still send 97% of rows to a person — but **which characters within each row need a second look**. The reviewer sees the whole row with two or three characters highlighted.
 
+**That threshold did not survive contact with real pages, and the reason was a bug in the confidence
+itself.** An empty cell was reported with `confidence = 1.0` — including when the cell *had* writing
+that the filters had dropped. On real pages this inverted the curve: cells above 0.999 confidence were
+**100% wrong**. Two fixes — ink present but unreadable now scores 0.0, and confidence is scaled by how
+much of a cell's ink the characters found actually cover — changed no prediction and made the ranking
+honest again:
+
+| Threshold | Cells passed | Accuracy of those |
+| --- | --- | --- |
+| 0.5 | 78% | 92.3% |
+| 0.8 | 37% | 98.1% |
+| **0.888** | **21%** | **100%** |
+
+A confidence number that is never wrong about being confident is worth more than a higher average. The
+number measured on clean template cells was not transferable; it had to be re-measured where the system
+actually runs.
+
+---
+
+## Reading whole pages
+
+The section above measures isolated cells cut from a printed grid. A real ledger page has hand-drawn
+rules, uneven spacing, crossings-out, and characters that touch the lines. This was listed as the
+largest unknown in the project. It is now the part that works.
+
+### Constrained input as an error-correcting code
+
+A ledger contains no free text. A product is one of five; a dog cover's size is one of S/M/L/X; a price
+is one of a dozen values on the workshop's rate card. So the model is never asked *what character is
+this* — it is asked *which of these legal values is this*.
+
+**The rate card is the single source of truth.** `e2e/rates.csv` — editable in Excel by the workshop —
+generates every vocabulary: products, sizes, units, prices. Hand-typing a vocabulary went wrong three
+times here. Once, a product whose characters were missing from the allowed character set could never be
+read at all, and nothing reported it. There are now two startup checks: one asks whether the vocabulary
+covers what the ledgers actually contain, the other whether the model has every character the
+vocabulary needs.
+
+**The size vocabulary is chosen by the product read on the same row.** A dog cover has letter sizes; a
+mat has dimensions. Offering `["S","M","L","X"]` on every row meant `110×190` was snapped to `S` — not
+because the model could not read it, but because **the only options offered could not possibly be
+right**. Choosing the vocabulary per product took that column from 40% to 74%.
+
+**Anything the table can supply is not worth recognising.** A decimal point is about ten pixels tall and
+is removed as noise; loosening the filter lets every fragment of a subtracted table rule back in. But
+given the rate card the digit strings `03 / 04 / 045 / 05 / 06 / 11 / 15 / 2 / 3 / 4 / 6` are mutually
+distinct, so the dot carries no information and is restored by lookup. An assertion at startup fails
+loudly if two prices ever collide once the dot is dropped.
+
+Vocabularies are kept *narrow*, not *complete*. One unit was on the rate card but appeared not once in
+24 pages of ledger; removing it gained **20 correct cells**, because every extra candidate is one more
+thing a wrong reading can be attracted to.
+
+### Refusing to guess
+
+A size that appears on the ledger but is absent from the rate card is marked `seen`: it goes **into the
+vocabulary**, so it is read correctly, but **not into the price table**, so no wage is computed and the
+row goes to a person.
+
+This matters more than it sounds. `110×190` and `110×200` differ by two characters. Without an explicit
+entry the nearest-match step rewrites one as the other silently — and **changing a size silently
+changes somebody's pay**.
+
+The same principle runs through the rest:
+
+- **The price written on the page never computes a wage.** It only cross-checks the rate card. Writing
+  the price down is redundant, and the redundancy is the point: the first run against the real rate card
+  flagged **21 rows** where page and card disagree. Whether those are an old price or a copying mistake
+  is a question for the workshop, not something to resolve by picking one.
+- A product whose characters the model lacks is dropped from the candidate list automatically.
+- A date is left blank rather than invented when the month reads as `96`.
+- The layout detector — the ledger comes in two formats — is right on 14 of 17 pages, **refuses on 3,
+  and is wrong on none**. Deciding by which parse reads more like a ledger beats deciding by geometry,
+  which managed 9 of 17: both column counts look equally plausible on the paper.
+
+### Knowing when the photograph is too bad to read
+
+Degrading the test photographs deliberately separates what matters from what does not:
+
+| Harmless | Fatal |
+| --- | --- |
+| Rotation 20° → 74.0% | Blur σ1.5 → 61%, σ3 → 32% |
+| JPEG quality 6 → 66.9% | Resolution ×0.33 → 52% |
+| Shadow across the page → 71.4% | Underexposure ×0.35 → 39% |
+
+So the instruction to a worker is *hold still and find some light*, *not* *line it up straight* — which
+is what I would have guessed. All three fatal cases are measurable **before** recognition runs:
+Laplacian variance for focus, 85th-percentile grey for exposure. The gate passes nothing that would
+score below 65%, and every photograph it accepts scores at least 66.9%. It rejects a few usable
+photographs on purpose: asking for a retake costs less than getting someone's wages wrong.
+
+### Six bugs, one shape
+
+Fixing these took the unseen-writer score from 36.5% to 79.5% in a day, with no change to the model.
+**Every one was a parameter or a coordinate tuned against my own test pages**, which happened not to
+break on my handwriting:
+
+- A minimum-height filter written as a fraction of **row height**. Row height is writing plus
+  whitespace, and how much whitespace is personal. On pages written small and sparse the threshold came
+  out taller than most of the digits, and whole columns were discarded as noise.
+- A crop window sized correctly but centred on the character, so it swallowed **the digit next door**.
+  Training crops of "54" were labelled `5` and `4` — two copies of the same two-digit image with
+  conflicting labels. Three rounds of fine-tuning failed against this before I looked at what the model
+  was actually being shown.
+- Table rules found with a full-width morphological kernel. **Photographed paper curves**: all 15 rules
+  were on the page, but the top and bottom ones bowed by 20–30px, so only the five flat middle ones were
+  detected — and the rest stayed behind masquerading as text. Found in eight segments and chained, they
+  all appear.
+
+The rule that came out of it: **any parameter written as a ratio deserves the question "does this
+denominator vary between people?"**
+
+### Things that did not work
+
+Reported because they cost real time and the negative results are the useful part.
+
+**Synthetic data from handwriting fonts made the model worse.** Font-pretraining then fine-tuning on
+real data scored 71.5% / 70.1% over two seeds, against 75.0% / 75.7% for real data alone. Fonts are
+*designed to be well-formed*; a ledger is scrawled. And one font gives one glyph per character — style
+variety, not writer variety.
+
+**Fine-tuning on a single writer's handwriting did not transfer.** Three attempts, 66.1% against 79.5%
+for the un-tuned model. Adding *classes the model had never seen* is a different matter and does work —
+five characters collected on a supplementary sheet took the product column from 21/35 to 32/35.
+
+**Whole-word decoding was worse, three times.** Forcing a cell into *k* pieces for each candidate word
+of length *k* is the right idea: the piece count comes from the vocabulary instead of being guessed from
+connected components. But a geometric mean is unfair to short words — "咖色" always loses to "咖" — and
+splitting at ink valleys near even divisions produced 29px and 125px pieces for a three-character word.
+
+**Four public Chinese handwriting datasets were unusable.** Three on licence grounds — non-commercial,
+or no licence stated at all, and a workshop computing real wages is commercial use. The one properly
+licensed contains digits only.
+
+### Evaluation discipline
+
+- **Writer-held-out everywhere**, including supplementary collection sheets, which inherit the writer ID
+  of whoever wrote them and are checked against the split before use. Labelling them as a new writer
+  would have leaked silently the next time the split changed, and leakage only ever makes a score look
+  better.
+- **Five pages written by family members are test-only, never training** — the project's only
+  measurement of an unseen writer on a real page.
+- **Two seeds before reporting any improvement.** Seed spread on the end-to-end score is about 1.1
+  points; anything smaller is not a result.
+- Pages written in a deliberately messy style — crossings-out, cramped rows — score 60.2% against the
+  84.5% above. **How** someone writes matters as much as **who**.
+
 ---
 
 ## Current status
@@ -146,11 +306,19 @@ This settles the interface: not *which rows can be skipped* — requiring all si
 - The evaluation and quality-control tooling
 - The web interface: settings, scanning, review, settlement history, CSV export, responsive layout
 
+**Done since:** real-page segmentation, the rules layer, the rate table, a photo-quality gate and an
+HTTP service — all described in the sections below.
+
 **Not done:**
-- **The web interface runs on mock data.** The models are not yet served to it. Everything the review screen displays is seed data shaped like what the model will produce.
-- **Segmentation of real notebook pages is untested.** The 93.1% is measured on isolated cells cut from a printed grid. Real pages have no grid, uneven line spacing and characters that touch. This is the largest unknown in the project and it sits at the front of the pipeline.
-- The rules for `×`, `+` and multi-item lines are specified and shown in the interface, but not yet implemented as code.
-- Case cannot be recovered from isolated cells, because writers fill the box whatever the case. It needs line context.
+- **The web interface still runs on mock data.** The service exists (`e2e/api.py`) and returns the
+  shape the interface already expects; they are not yet wired together.
+- **Not validated in production.** The ledger format is not in daily use at the workshop yet. Every
+  page measured so far was written to order, which is not the same thing.
+- Two sizes that appear nine times in the ledgers are missing from the rate card, and written prices
+  disagree with the card on 21 rows. Both are open questions with the workshop; the system refuses to
+  price those rows until they are settled.
+- Case cannot be recovered from isolated cells, because writers fill the box whatever the case. It
+  needs line context.
 
 ---
 
@@ -165,17 +333,33 @@ The parts that would not change either way are the rules layer and the review wo
 ## Layout
 
 ```
-recognition/          Python: extraction, training, evaluation, QC
-  warp_cells.py       sheets with corner markers -> homography -> crops
+pt/bin/               the character model
+  warp_cells.py       collection sheets with corner markers -> homography -> crops
   grid_cells.py       sheets without -> morphology + projection -> crops
   build_model.js      measures cell geometry from the rendered template
   dataset.py          writer-grouped splits, preprocessing, augmentation
   train.py            training and per-writer evaluation
-  coverage.py         confidence threshold vs. review workload
+  train_extended.py   adding classes the template never collected
   contact_sheet.py    QC: every sample of a class in one row
   outliers.py         QC: crops far from their class median
-  models/             trained checkpoints and the result of every run
-web/                  React + TypeScript interface (currently mock data)
+pt/runs/              trained checkpoints and the result of every run
+
+seg2/                 whole pages: deskew, find and subtract table rules, locate rows and columns
+  grid.py             rules found in eight segments and chained — photographed paper curves
+  cells.py            a character belongs whole to the cell its centre falls in
+
+e2e/                  photograph -> records -> wages
+  rates.csv           the rate card: single source of truth for every vocabulary
+  paths.py            every path in the project, resolved relative to the repository
+  pipeline.py         layout detection, cell reading, vocabulary constraints
+  payroll.py          void rows, rate cross-check, what to send to a person
+  quality.py          the photo-quality gate, before recognition runs
+  api.py / adapter.py FastAPI service, in the shape the web interface expects
+
+truth/                evaluation: per-column accuracy, robustness curves, risk-coverage,
+                      vocabulary self-checks  (ground truth not published — see truth/README.md)
+spec/                 the ledger format sheets, and the collection-sheet generator
+web/                  React + TypeScript interface (still on mock data)
 template/             the A4 collection template
 qa/                   contact sheets for the collected data
 ```
@@ -184,18 +368,34 @@ qa/                   contact sheets for the collected data
 
 ```bash
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r recognition/requirements.txt
+pip install -r pt/requirements.txt
 
-# reproduce the reported numbers (needs the dataset, see below)
-cd recognition
-python coverage.py models/zh_mild.pt
+# read a photograph and settle it
+cd e2e && uvicorn api:app --reload --port 8077
+curl -F "file=@page.jpg" "localhost:8077/api/scan?year=2026&periodMonth=7"
 
-# retrain
-python train.py --task zh --epochs 60 --mild --out models/zh.pt
+# what the configuration asks for, and whether the model can deliver it
+python e2e/charcover.py
+
+# retrain the character model
+python pt/bin/train.py --task zh --epochs 60 --mild --out pt/runs/zh.pt
 ```
 
-The 6,174 crops are not committed — they are 56MB of small images that nobody reads in a browser. They are available from the dataset-v1 release; unpack them to recognition/crops/; unpack them to `recognition/crops/`. The contact sheets in `qa/` show the whole dataset at a glance.
+The 6,174 crops are not committed — they are 56MB of small images that nobody reads in a browser. They
+are available from the `dataset-v1` release; unpack them to `pt/crops/`. The contact sheets in `qa/`
+show the whole dataset at a glance.
 
-## Privacy
+## Privacy and the workshop's data
 
-Real notebooks carry workers' names and wages. Nothing identifying a real person appears in this repository: the interface uses invented names, and the collected handwriting is anonymous character samples contributed by volunteers.
+Real notebooks carry workers' names and wages. Nothing identifying a real person appears in this
+repository: the interface uses invented names, and the collected handwriting is anonymous character
+samples contributed by volunteers.
+
+Two further things are the workshop's commercial data and are not published:
+
+- **The real rate card.** The repository ships `e2e/rates.example.csv` with invented numbers and the
+  same structure. The program reads `rates.csv` if it is there and the example otherwise, and says
+  which one it used — so a clone runs, and the wages it computes are example wages.
+- **The hand-transcribed ground truth** for the evaluation pages, which is a row-by-row record of what
+  the workshop produced on which day. The evaluation *scripts* and all the numbers they produce are
+  here; see `truth/README.md`.

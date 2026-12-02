@@ -1,11 +1,29 @@
-.venv/
+# ---- 不进仓库的东西 ----
+# 厂里的真实工价表(经营数据)。仓库里只有 rates.example.csv。
+e2e/rates.csv
+
+# 真实账本的逐格转录(经营数据),见 truth/README.md
+truth/pages.py
+truth/family.py
+
+# 真实账本照片。旧账第一页上有工人真名。
+*.jpg
+*.jpeg
+!qa/*.jpg
+!spec/*.jpg
+
+# 字块数据集走 GitHub Release,不进 git
+crops/
+supcrops/
+realcrops/
+**/data/
+
+# 调试中间图
+seg2/*.png
+e2e/*.png
+e2e/diag_*.py
+
 __pycache__/
 *.pyc
-node_modules/
-dist/
-build/
 .env
-.env.local
-crops/
-*.jpg.bak
-docs/
+node_modules/
