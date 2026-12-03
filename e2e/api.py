@@ -23,9 +23,9 @@ from pydantic import BaseModel
 import quality, pipeline as P, payroll, adapter
 from rates import RATE, RATE_UNIT, STATUS, ITEMS, SIZE_OF, UNIT_OF, PRICES, load as reload_rates, unit_priced_items
 from datetime import datetime
-import uuid, pathlib
+import uuid, pathlib, tempfile
 
-STORE = pathlib.Path("/tmp/piecetrack"); STORE.mkdir(exist_ok=True)
+STORE = pathlib.Path(tempfile.gettempdir()) / "piecetrack"; STORE.mkdir(parents=True, exist_ok=True)
 from rates import PATH as PATH_NAME, IS_EXAMPLE
 
 app = FastAPI(title="PieceTrack API", version="0.1")
