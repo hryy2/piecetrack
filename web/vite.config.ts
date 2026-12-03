@@ -8,13 +8,13 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        // __dirname 在 ESM 里是脚手架留下的,Vite 8 会就此发一条警告。
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      // DISABLE_HMR=true 时关掉热更新和文件监听(在很慢的机器上省 CPU)。
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

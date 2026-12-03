@@ -52,11 +52,14 @@ export const initialFieldDefinitions: FieldDefinition[] = [
     name: 'Colour',
     key: 'colour',
     type: 'select',
-    options: ['Black', 'Coffee', 'Grey', 'Navy', 'Red', 'Natural', 'Emerald', 'Olive'],
+    // 颜色账上实际出现过的颜色。Emerald / Olive 是脚手架带来的,
+    // 账本上没有,模型也不认得 —— 留在下拉框里只会让人以为能选。
+    options: ['Black', 'White', 'Grey', 'Red', 'Yellow', 'Navy', 'Green',
+              'Purple', 'Pink', 'Coffee', 'Natural', 'Khaki'],
     isRateKey: false,
     category: 'recognition',
     required: false,
-    helpText: 'Color variant noted in notebook',
+    helpText: 'Colour written on the colour ledger (does not affect the rate)',
   },
   {
     id: 'f_qty',
@@ -73,7 +76,9 @@ export const initialFieldDefinitions: FieldDefinition[] = [
     name: 'Unit',
     key: 'unit',
     type: 'select',
-    options: ['pc', 'set', 'pair', 'roll', 'box'],
+    // 毛垫只有这三种:方垫、长条垫、一套(两方加一条)。
+    // pair / roll / box 是脚手架编的,工价表里查不到。
+    options: ['square pad', 'long pad', 'set'],
     isRateKey: true,
     category: 'recognition',
     required: true,
@@ -101,542 +106,129 @@ export const initialFieldDefinitions: FieldDefinition[] = [
   },
 ];
 
+/**
+ * 离线兜底的工价表。
+ *
+ * 正常情况下这张表**不会被用到** —— 应用一启动就去 `/api/config` 把服务端
+ * 的工价表拉下来覆盖掉(见 AppContext)。只有识别服务没起的时候才退回这里,
+ * 好让别人 clone 下来不开后端也能看见界面长什么样。
+ *
+ * 所以这里的数字照抄 `e2e/rates.example.csv`:**那本身就是编的示例价**,
+ * 厂里的真价在 rates.csv 里,不进仓库。两边保持一致是为了避免出现
+ * 「界面显示一个价、服务按另一个价算钱」这种最难查的毛病。
+ */
 export const initialRateTable: RateEntry[] = [
-  {
-    id: 'rate_1',
-    item: 'Moisture mat',
-    unit: 'set',
-    rate: 1.10,
-    description: 'Complete moisture barrier assembly with edging',
-  },
-  {
-    id: 'rate_2',
-    item: 'Moisture mat',
-    unit: 'pc',
-    rate: 0.60,
-    description: 'Single layer unstitched sheet cut & trim',
-  },
-  {
-    id: 'rate_3',
-    item: 'Cushion cover',
-    unit: 'pc',
-    rate: 2.20,
-    description: 'Zipped piped velvet/linen casing',
-  },
-  {
-    id: 'rate_4',
-    item: 'Quilted pouch',
-    unit: 'pc',
-    rate: 0.85,
-    description: 'Diamond quilted pocket with bias trim',
-  },
-  {
-    id: 'rate_5',
-    item: 'Linen strap',
-    unit: 'pair',
-    rate: 0.45,
-    description: 'Reinforced 4-fold webbing pair',
-  },
-  {
-    id: 'rate_6',
-    item: 'Canvas tote',
-    unit: 'pc',
-    rate: 3.50,
-    description: 'Heavy 16oz double handle tote bag assembly',
-  },
-  {
-    id: 'rate_7',
-    item: 'Seam binding',
-    unit: 'roll',
-    rate: 1.80,
-    description: '50m bias cotton tape binding roll',
-  },
+  // ---- 产品账(6 列):单价 = 品类 × 规格 ----
+  { id: 'rate_mm_70', item: 'Moisture mat', unit: '70×190', rate: 0.5, description: '防潮垫 70×190' },
+  { id: 'rate_mm_80', item: 'Moisture mat', unit: '80×190', rate: 0.5, description: '防潮垫 80×190' },
+  { id: 'rate_mm_90', item: 'Moisture mat', unit: '90×190', rate: 0.6, description: '防潮垫 90×190' },
+  { id: 'rate_mm_100', item: 'Moisture mat', unit: '100×190', rate: 0.6, description: '防潮垫 100×190' },
+  { id: 'rate_mm_110', item: 'Moisture mat', unit: '110×200', rate: 0.7, description: '防潮垫 110×200' },
+  { id: 'rate_mm_120', item: 'Moisture mat', unit: '120×200', rate: 0.7, description: '防潮垫 120×200' },
+  { id: 'rate_mm_150', item: 'Moisture mat', unit: '150×220', rate: 0.9, description: '防潮垫 150×220' },
+  { id: 'rate_sg_002', item: 'Snow guard', unit: '002', rate: 1.2, description: '雪挡 002' },
+  { id: 'rate_sg_003', item: 'Snow guard', unit: '003', rate: 1.2, description: '雪挡 003' },
+  { id: 'rate_dc_s', item: 'Dog cover', unit: 'S', rate: 1.5, description: '狗罩 S' },
+  { id: 'rate_dc_m', item: 'Dog cover', unit: 'M', rate: 2.5, description: '狗罩 M' },
+  { id: 'rate_dc_l', item: 'Dog cover', unit: 'L', rate: 3.5, description: '狗罩 L' },
+  { id: 'rate_dc_x', item: 'Dog cover', unit: 'X', rate: 5, description: '狗罩 X' },
+  { id: 'rate_ib', item: 'Insulated bucket', unit: '', rate: 1, description: '保温桶' },
+  // ---- 颜色账(5 列):单价 = 品类 × 单位,和颜色无关 ----
+  // 毛垫 = 汽车坐垫。前排主副驾各一个方垫,后排连在一起是长条垫。
+  // 两个方垫 + 一条长垫 = 一套。
+  { id: 'rate_cp_sq', item: 'Car seat pad', unit: 'square pad', rate: 0.3, description: '毛垫 方' },
+  { id: 'rate_cp_lg', item: 'Car seat pad', unit: 'long pad', rate: 0.6, description: '毛垫 条' },
+  { id: 'rate_cp_set', item: 'Car seat pad', unit: 'set', rate: 1.2, description: '毛垫 套' },
 ];
 
-const DEFAULT_NOTEBOOK_IMAGE = '/src/assets/images/notebook_page_workshop_1791250444593.jpg';
-
+/**
+ * 示例页 —— **不是真识别结果**。
+ *
+ * 原来这里躺着 13 页种子数据,每页都配着一张生成的装饰照片,行里写着
+ * Canvas tote / Quilted pouch / Linen strap 这些厂里根本没有的品类。
+ * 界面首页据此算出 ¥4,016.90 的"本期工资",看着像真的。那是在替这个
+ * 项目吹牛:数字不是模型读出来的,也没人能把它讲清楚。
+ *
+ * 现在只留一页,用来让人不开后端也能看见 Review 页长什么样:
+ *   - 品类、单位、单价都来自示例工价表,不再出现不存在的产品
+ *   - 没有照片。真识别出来的页会显示工人拍的那张;示例页显示一块占位板,
+ *     上面写明它是示例
+ *   - `sample: true`,界面上明确标出来
+ *
+ * 真要看识别效果,扫一张账本页 —— 那才是模型的输出。
+ */
 export const initialScannedPages: ScannedPage[] = [
-  // ================= WORKER A (2 pages: 1 flagged, 1 approved) =================
-  // Showcases: dimensions ("80 × 1.9 m"), additive qty ("26 + 26 + 16"), and split line ("4a", "4b", "4c")
   {
-    pageId: 'p_0031',
+    pageId: 'p_sample',
     workerId: 'w_a',
     workerName: 'Worker A',
-    notebookLabel: 'Worker A #03 - p.14',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
+    notebookLabel: 'Sample page — not a real scan',
+    imageUrl: '',
+    sample: true,
     status: 'flagged',
     scannedAt: '2026-08-04 09:15',
     rows: [
       {
-        rowId: 'r_1',
+        // 读得干净的一行:四格都高置信度,直接进可结算
+        rowId: 'r_s1',
         lineLabel: '1',
-        dimensions: '80 × 1.9 m',
         boundingBox: { x: 0.08, y: 0.20, w: 0.84, h: 0.07 },
         fields: {
-          date: { value: '2026-07-29', confidence: 0.97 },
-          item: { value: 'Moisture mat', confidence: 0.94 },
-          colour: { value: 'Black', confidence: 0.91 },
-          qty: { value: 51, confidence: 0.96 },
-          unit: { value: 'pc', confidence: 0.95 },
+          date: { value: '2026-08-01', confidence: 0.97 },
+          item: { value: 'Car seat pad', confidence: 0.99 },
+          colour: { value: 'Grey', confidence: 0.95 },
+          qty: { value: 48, confidence: 0.96 },
+          unit: { value: 'set', confidence: 0.94 },
         },
-        notes: { batch: 'B-2607', qc: 'Passed check' },
+        notes: { batch: '', qc: '' },
       },
       {
-        rowId: 'r_2',
+        // 数量没把握:0.58 低于阈值,这一格会被标出来等人核
+        rowId: 'r_s2',
         lineLabel: '2',
         boundingBox: { x: 0.08, y: 0.29, w: 0.84, h: 0.07 },
         fields: {
-          date: { value: '2026-07-30', confidence: 0.96 },
-          item: { value: 'Moisture mat', confidence: 0.92 },
-          colour: { value: 'Navy', confidence: 0.72 },
-          qty: { value: 120, confidence: 0.98 },
-          unit: { value: 'set', confidence: 0.97 },
+          date: { value: '2026-08-01', confidence: 0.93 },
+          item: { value: 'Car seat pad', confidence: 0.99 },
+          colour: { value: 'Coffee', confidence: 0.71 },
+          qty: { value: 70, confidence: 0.58 },
+          unit: { value: 'long pad', confidence: 0.92 },
         },
-        notes: { batch: 'B-2607', qc: '' },
+        notes: { batch: '', qc: '' },
       },
       {
-        rowId: 'r_4',
+        // 单位读不出来 -> 查不到工价 -> 转人工,不能按别的单位凑一个价出来
+        rowId: 'r_s3',
         lineLabel: '3',
-        qtyBreakdown: '26 + 26 + 16',
         boundingBox: { x: 0.08, y: 0.38, w: 0.84, h: 0.07 },
         fields: {
-          date: { value: '2026-08-01', confidence: 0.95 },
-          item: { value: 'Cushion cover', confidence: 0.93 },
-          colour: { value: 'Natural', confidence: 0.90 },
-          qty: { value: 68, confidence: 0.83 },
-          unit: { value: 'pc', confidence: 0.96 },
+          date: { value: '2026-08-02', confidence: 0.91 },
+          item: { value: 'Car seat pad', confidence: 0.98 },
+          colour: { value: 'Black', confidence: 0.88 },
+          qty: { value: 34, confidence: 0.9 },
+          unit: { value: '', confidence: 0.0 },
         },
-        notes: { batch: 'B-2608', qc: '' },
+        notes: { batch: '', qc: '' },
       },
       {
-        rowId: 'r_3a',
-        lineLabel: '4a',
-        splitGroupId: 'sg_p31_4',
-        isFirstInSplitGroup: true,
-        boundingBox: { x: 0.08, y: 0.47, w: 0.84, h: 0.08 },
+        rowId: 'r_s4',
+        lineLabel: '4',
+        boundingBox: { x: 0.08, y: 0.47, w: 0.84, h: 0.07 },
         fields: {
-          date: { value: '2026-07-31', confidence: 0.95 },
-          item: { value: 'Moisture mat', confidence: 0.94 },
-          colour: { value: 'Black', confidence: 0.92 },
-          qty: { value: 54, confidence: 0.95 },
-          unit: { value: 'set', confidence: 0.96 },
+          date: { value: '2026-08-02', confidence: 0.96 },
+          item: { value: 'Car seat pad', confidence: 0.99 },
+          colour: { value: 'Pink', confidence: 0.83 },
+          qty: { value: 26, confidence: 0.93 },
+          unit: { value: 'square pad', confidence: 0.9 },
         },
-        notes: { batch: 'B-2607', qc: '' },
-      },
-      {
-        rowId: 'r_3b',
-        lineLabel: '4b',
-        splitGroupId: 'sg_p31_4',
-        boundingBox: { x: 0.08, y: 0.47, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-07-31', confidence: 0.95 },
-          item: { value: 'Moisture mat', confidence: 0.94 },
-          colour: { value: 'Coffee', confidence: 0.89 },
-          qty: { value: 54, confidence: 0.94 },
-          unit: { value: 'set', confidence: 0.96 },
-        },
-        notes: { batch: 'B-2607', qc: '' },
-      },
-      {
-        rowId: 'r_3c',
-        lineLabel: '4c',
-        splitGroupId: 'sg_p31_4',
-        boundingBox: { x: 0.08, y: 0.47, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-07-31', confidence: 0.95 },
-          item: { value: 'Moisture mat', confidence: 0.94 },
-          colour: { value: 'Grey', confidence: 0.62 },
-          qty: { value: 30, confidence: 0.93 },
-          unit: { value: 'set', confidence: 0.96 },
-        },
-        notes: { batch: 'B-2607', qc: '' },
-      },
-      {
-        rowId: 'r_5',
-        lineLabel: '5',
-        boundingBox: { x: 0.08, y: 0.57, w: 0.84, h: 0.07 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.98 },
-          item: { value: 'Quilted pouch', confidence: 0.96 },
-          colour: { value: 'Emerald', confidence: 0.92 },
-          qty: { value: 80, confidence: 0.95 },
-          unit: { value: 'pc', confidence: 0.94 },
-        },
-        notes: { batch: 'B-2608', qc: 'Fast turnaround' },
-      },
-    ],
-  },
-  {
-    pageId: 'p_0032',
-    workerId: 'w_a',
-    workerName: 'Worker A',
-    notebookLabel: 'Worker A #03 - p.15',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-04 09:20',
-    rows: [
-      {
-        rowId: 'r_6',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.97 },
-          item: { value: 'Moisture mat', confidence: 0.95 },
-          colour: { value: 'Black', confidence: 0.94 },
-          qty: { value: 399, confidence: 0.96 },
-          unit: { value: 'pc', confidence: 0.96 },
-        },
-      },
-      {
-        rowId: 'r_7',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-04', confidence: 0.98 },
-          item: { value: 'Cushion cover', confidence: 0.96 },
-          colour: { value: 'Natural', confidence: 0.95 },
-          qty: { value: 35, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER B (1 page: flagged) =================
-  {
-    pageId: 'p_0033',
-    workerId: 'w_b',
-    workerName: 'Worker B',
-    notebookLabel: 'Worker B #02 - p.08',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'flagged',
-    scannedAt: '2026-08-04 10:12',
-    rows: [
-      {
-        rowId: 'r_8',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-01', confidence: 0.96 },
-          item: { value: 'Canvas tote', confidence: 0.95 },
-          colour: { value: 'Olive', confidence: 0.93 },
-          qty: { value: 65, confidence: 0.74 },
-          unit: { value: 'pc', confidence: 0.96 },
-        },
-      },
-      {
-        rowId: 'r_9',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.97 },
-          item: { value: 'Linen strap', confidence: 0.94 },
-          colour: { value: 'Natural', confidence: 0.92 },
-          qty: { value: 140, confidence: 0.96 },
-          unit: { value: 'pair', confidence: 0.95 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER C (3 pages: all approved) =================
-  {
-    pageId: 'p_0034',
-    workerId: 'w_c',
-    workerName: 'Worker C',
-    notebookLabel: 'Worker C #04 - p.11',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-03 14:10',
-    rows: [
-      {
-        rowId: 'r_10',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-01', confidence: 0.98 },
-          item: { value: 'Moisture mat', confidence: 0.97 },
-          colour: { value: 'Black', confidence: 0.96 },
-          qty: { value: 260, confidence: 0.97 },
-          unit: { value: 'set', confidence: 0.98 },
-        },
-        notes: { batch: 'B-2608', qc: '' },
-      },
-      {
-        rowId: 'r_11',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.97 },
-          item: { value: 'Moisture mat', confidence: 0.95 },
-          colour: { value: 'Navy', confidence: 0.94 },
-          qty: { value: 420, confidence: 0.96 },
-          unit: { value: 'pc', confidence: 0.97 },
-        },
-        notes: { batch: 'B-2608', qc: '' },
-      },
-    ],
-  },
-  {
-    pageId: 'p_0035',
-    workerId: 'w_c',
-    workerName: 'Worker C',
-    notebookLabel: 'Worker C #04 - p.12',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-03 14:18',
-    rows: [
-      {
-        rowId: 'r_12',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.98 },
-          item: { value: 'Quilted pouch', confidence: 0.96 },
-          colour: { value: 'Emerald', confidence: 0.95 },
-          qty: { value: 200, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-    ],
-  },
-  {
-    pageId: 'p_0036',
-    workerId: 'w_c',
-    workerName: 'Worker C',
-    notebookLabel: 'Worker C #04 - p.13',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-04 08:50',
-    rows: [
-      {
-        rowId: 'r_13',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-04', confidence: 0.97 },
-          item: { value: 'Moisture mat', confidence: 0.96 },
-          colour: { value: 'Black', confidence: 0.95 },
-          qty: { value: 40, confidence: 0.98 },
-          unit: { value: 'pc', confidence: 0.97 },
-        },
-      },
-      {
-        rowId: 'r_14',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-04', confidence: 0.98 },
-          item: { value: 'Cushion cover', confidence: 0.97 },
-          colour: { value: 'Natural', confidence: 0.96 },
-          qty: { value: 60, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER D (2 pages: all approved) =================
-  {
-    pageId: 'p_0037',
-    workerId: 'w_d',
-    workerName: 'Worker D',
-    notebookLabel: 'Worker D #01 - p.05',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-03 15:05',
-    rows: [
-      {
-        rowId: 'r_15',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-01', confidence: 0.97 },
-          item: { value: 'Seam binding', confidence: 0.96 },
-          colour: { value: 'Natural', confidence: 0.95 },
-          qty: { value: 110, confidence: 0.98 },
-          unit: { value: 'roll', confidence: 0.97 },
-        },
-      },
-      {
-        rowId: 'r_16',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.98 },
-          item: { value: 'Cushion cover', confidence: 0.96 },
-          colour: { value: 'Emerald', confidence: 0.95 },
-          qty: { value: 120, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-    ],
-  },
-  {
-    pageId: 'p_0038',
-    workerId: 'w_d',
-    workerName: 'Worker D',
-    notebookLabel: 'Worker D #01 - p.06',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-03 15:14',
-    rows: [
-      {
-        rowId: 'r_17',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.98 },
-          item: { value: 'Quilted pouch', confidence: 0.97 },
-          colour: { value: 'Black', confidence: 0.96 },
-          qty: { value: 380, confidence: 0.96 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER E (1 page: approved) =================
-  {
-    pageId: 'p_0039',
-    workerId: 'w_e',
-    workerName: 'Worker E',
-    notebookLabel: 'Worker E #02 - p.03',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-03 16:00',
-    rows: [
-      {
-        rowId: 'r_18',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.97 },
-          item: { value: 'Quilted pouch', confidence: 0.96 },
-          colour: { value: 'Black', confidence: 0.95 },
-          qty: { value: 220, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-      {
-        rowId: 'r_19',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.98 },
-          item: { value: 'Moisture mat', confidence: 0.95 },
-          colour: { value: 'Navy', confidence: 0.94 },
-          qty: { value: 120, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.97 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER F (2 pages: all approved, marked paid) =================
-  {
-    pageId: 'p_0040',
-    workerId: 'w_f',
-    workerName: 'Worker F',
-    notebookLabel: 'Worker F #05 - p.09',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-04 11:10',
-    rows: [
-      {
-        rowId: 'r_20',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-01', confidence: 0.98 },
-          item: { value: 'Moisture mat', confidence: 0.97 },
-          colour: { value: 'Navy', confidence: 0.95 },
-          qty: { value: 200, confidence: 0.97 },
-          unit: { value: 'set', confidence: 0.98 },
-        },
-      },
-      {
-        rowId: 'r_21',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.97 },
-          item: { value: 'Moisture mat', confidence: 0.96 },
-          colour: { value: 'Black', confidence: 0.94 },
-          qty: { value: 215, confidence: 0.96 },
-          unit: { value: 'pc', confidence: 0.97 },
-        },
-      },
-    ],
-  },
-  {
-    pageId: 'p_0041',
-    workerId: 'w_f',
-    workerName: 'Worker F',
-    notebookLabel: 'Worker F #05 - p.10',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-04 11:18',
-    rows: [
-      {
-        rowId: 'r_22',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.98 },
-          item: { value: 'Quilted pouch', confidence: 0.97 },
-          colour: { value: 'Red', confidence: 0.95 },
-          qty: { value: 200, confidence: 0.98 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER G (1 page: approved) =================
-  {
-    pageId: 'p_0042',
-    workerId: 'w_g',
-    workerName: 'Worker G',
-    notebookLabel: 'Worker G #01 - p.04',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-04 12:05',
-    rows: [
-      {
-        rowId: 'r_23',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-02', confidence: 0.97 },
-          item: { value: 'Cushion cover', confidence: 0.96 },
-          colour: { value: 'Olive', confidence: 0.94 },
-          qty: { value: 100, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.98 },
-        },
-      },
-      {
-        rowId: 'r_24',
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.98 },
-          item: { value: 'Moisture mat', confidence: 0.96 },
-          colour: { value: 'Black', confidence: 0.95 },
-          qty: { value: 190, confidence: 0.97 },
-          unit: { value: 'pc', confidence: 0.97 },
-        },
-      },
-    ],
-  },
-
-  // ================= WORKER H (1 page: approved, marked paid) =================
-  {
-    pageId: 'p_0043',
-    workerId: 'w_h',
-    workerName: 'Worker H',
-    notebookLabel: 'Worker H #01 - p.02',
-    imageUrl: DEFAULT_NOTEBOOK_IMAGE,
-    status: 'approved',
-    scannedAt: '2026-08-04 13:20',
-    rows: [
-      {
-        rowId: 'r_25',
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-03', confidence: 0.97 },
-          item: { value: 'Linen strap', confidence: 0.95 },
-          colour: { value: 'Natural', confidence: 0.94 },
-          qty: { value: 260, confidence: 0.97 },
-          unit: { value: 'pair', confidence: 0.98 },
-        },
+        notes: { batch: '', qc: '' },
       },
     ],
   },
 ];
-
 export const initialWorkers: WorkerProfile[] = [
+  // 三个占位工人,对应下面那期示例历史。名字本来就是 Worker A/B/C ——
+  // 真名不能进仓库(账本第一页上有工人真名,.gitignore 挡着照片也是为这个)。
   {
     id: 'w_a',
     name: 'Worker A',
@@ -645,7 +237,6 @@ export const initialWorkers: WorkerProfile[] = [
     active: true,
     paid: false,
     joinedDate: '2024-03-10',
-    role: 'Senior cutting and edging artisan',
   },
   {
     id: 'w_b',
@@ -655,7 +246,6 @@ export const initialWorkers: WorkerProfile[] = [
     active: true,
     paid: false,
     joinedDate: '2024-05-14',
-    role: 'Heavy canvas assembly specialist',
   },
   {
     id: 'w_c',
@@ -665,106 +255,29 @@ export const initialWorkers: WorkerProfile[] = [
     active: true,
     paid: false,
     joinedDate: '2024-01-08',
-    role: 'Overlock & seam finisher',
-  },
-  {
-    id: 'w_d',
-    name: 'Worker D',
-    code: 'Worker D',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2024-02-19',
-    role: 'Bias tape & binding operator',
-  },
-  {
-    id: 'w_e',
-    name: 'Worker E',
-    code: 'Worker E',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2024-06-03',
-  },
-  {
-    id: 'w_f',
-    name: 'Worker F',
-    code: 'Worker F',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: true,
-    paidAt: '2026-08-04 14:30',
-    joinedDate: '2023-11-12',
-    role: 'Quilted pocket assembly',
-  },
-  {
-    id: 'w_g',
-    name: 'Worker G',
-    code: 'Worker G',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2024-04-22',
-  },
-  {
-    id: 'w_h',
-    name: 'Worker H',
-    code: 'Worker H',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: true,
-    paidAt: '2026-08-04 15:10',
-    joinedDate: '2024-07-15',
-  },
-  {
-    id: 'w_i',
-    name: 'Worker I',
-    code: 'Worker I',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2024-05-20',
-  },
-  {
-    id: 'w_j',
-    name: 'Worker J',
-    code: 'Worker J',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2025-01-10',
-  },
-  {
-    id: 'w_k',
-    name: 'Worker K',
-    code: 'Worker K',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2025-02-18',
-  },
-  {
-    id: 'w_l',
-    name: 'Worker L',
-    code: 'Worker L',
-    avatarColor: 'bg-[var(--brand-600)] text-white',
-    active: true,
-    paid: false,
-    joinedDate: '2026-08-02',
-    role: 'Apprentice stitcher',
   },
 ];
-
+/**
+ * 历史期 —— 同样是**示例**,不是真结算记录。
+ *
+ * 原来这里有 394 行,记着 Canvas tote、Quilted pouch、Linen strap、
+ * Seam binding 这些厂里不存在的产品,配着 3.50、2.20、1.80 这些
+ * 工价表里查不到的单价。面试的人翻到 History 页,看见的是一个
+ * 并不存在的作坊的半年流水。
+ *
+ * 现在缩成一期、三个人、八行,品类和单价全部来自示例工价表,
+ * 每行 amount = qty × rate,期总额 = 各人之和,算得上账。
+ */
 export const initialHistoryPeriods: HistoryPeriod[] = [
   {
     id: 'hist_2026_07',
-    title: 'July payout',
+    title: 'July payout (sample)',
     dateRange: '01 Jul – 31 Jul 2026',
     startDate: '2026-07-01',
     endDate: '2026-07-31',
-    workersSubmitted: 11,
-    totalWorkers: 11,
-    totalAmount: 5839.50,
+    workersSubmitted: 3,
+    totalWorkers: 3,
+    totalAmount: 535.3,
     status: 'paid',
     payoutDate: '2026-08-05',
     workerSummaries: [
@@ -772,379 +285,36 @@ export const initialHistoryPeriods: HistoryPeriod[] = [
         workerId: 'w_a',
         displayName: 'Worker A',
         referenceLabel: 'Worker A',
-        pagesCount: 4,
-        totalAmount: 827.25,
+        pagesCount: 3,
         entries: [
-          { date: '2026-07-04', item: 'Moisture mat', colour: 'Black', qty: 350, unit: 'set', rate: 1.10, amount: 385.00 },
-          { date: '2026-07-11', item: 'Moisture mat', colour: 'Navy', qty: 240, unit: 'pc', rate: 0.60, amount: 144.00 },
-          { date: '2026-07-19', item: 'Cushion cover', colour: 'Natural', qty: 95, unit: 'pc', rate: 2.20, amount: 209.00 },
-          { date: '2026-07-26', item: 'Quilted pouch', colour: 'Emerald', qty: 105, unit: 'pc', rate: 0.85, amount: 89.25 },
+          { date: '2026-07-03', item: 'Car seat pad', colour: 'Grey', qty: 52, unit: 'set', rate: 1.2, amount: 62.4 },
+          { date: '2026-07-11', item: 'Car seat pad', colour: 'Black', qty: 120, unit: 'square pad', rate: 0.3, amount: 36.0 },
+          { date: '2026-07-24', item: 'Car seat pad', colour: 'Coffee', qty: 64, unit: 'long pad', rate: 0.6, amount: 38.4 },
         ],
+        totalAmount: 136.8,
       },
       {
         workerId: 'w_b',
         displayName: 'Worker B',
         referenceLabel: 'Worker B',
         pagesCount: 3,
-        totalAmount: 777.00,
         entries: [
-          { date: '2026-07-05', item: 'Canvas tote', colour: 'Olive', qty: 180, unit: 'pc', rate: 3.50, amount: 630.00 },
-          { date: '2026-07-14', item: 'Linen strap', colour: 'Natural', qty: 220, unit: 'pair', rate: 0.45, amount: 99.00 },
-          { date: '2026-07-23', item: 'Moisture mat', colour: 'Black', qty: 80, unit: 'pc', rate: 0.60, amount: 48.00 },
+          { date: '2026-07-05', item: 'Moisture mat', colour: '', qty: 180, unit: '80×190', rate: 0.5, amount: 90.0 },
+          { date: '2026-07-16', item: 'Dog cover', colour: '', qty: 35, unit: 'M', rate: 2.5, amount: 87.5 },
+          { date: '2026-07-27', item: 'Snow guard', colour: '', qty: 48, unit: '003', rate: 1.2, amount: 57.6 },
         ],
+        totalAmount: 235.1,
       },
       {
         workerId: 'w_c',
         displayName: 'Worker C',
         referenceLabel: 'Worker C',
-        pagesCount: 4,
-        totalAmount: 842.00,
-        entries: [
-          { date: '2026-07-06', item: 'Moisture mat', colour: 'Black', qty: 420, unit: 'set', rate: 1.10, amount: 462.00 },
-          { date: '2026-07-16', item: 'Moisture mat', colour: 'Red', qty: 300, unit: 'pc', rate: 0.60, amount: 180.00 },
-          { date: '2026-07-25', item: 'Quilted pouch', colour: 'Navy', qty: 200, unit: 'pc', rate: 0.85, amount: 170.00 },
-          { date: '2026-07-28', item: 'Moisture mat', colour: 'Black', qty: 50, unit: 'pc', rate: 0.60, amount: 30.00 },
-        ],
-      },
-      {
-        workerId: 'w_d',
-        displayName: 'Worker D',
-        referenceLabel: 'Worker D',
-        pagesCount: 3,
-        totalAmount: 618.00,
-        entries: [
-          { date: '2026-07-07', item: 'Seam binding', colour: 'Natural', qty: 160, unit: 'roll', rate: 1.80, amount: 288.00 },
-          { date: '2026-07-18', item: 'Cushion cover', colour: 'Emerald', qty: 150, unit: 'pc', rate: 2.20, amount: 330.00 },
-        ],
-      },
-      {
-        workerId: 'w_e',
-        displayName: 'Worker E',
-        referenceLabel: 'Worker E',
         pagesCount: 2,
-        totalAmount: 425.00,
         entries: [
-          { date: '2026-07-09', item: 'Quilted pouch', colour: 'Black', qty: 500, unit: 'pc', rate: 0.85, amount: 425.00 },
+          { date: '2026-07-08', item: 'Moisture mat', colour: '', qty: 96, unit: '150×220', rate: 0.9, amount: 86.4 },
+          { date: '2026-07-21', item: 'Dog cover', colour: '', qty: 22, unit: 'L', rate: 3.5, amount: 77.0 },
         ],
-      },
-      {
-        workerId: 'w_f',
-        displayName: 'Worker F',
-        referenceLabel: 'Worker F',
-        pagesCount: 3,
-        totalAmount: 579.00,
-        entries: [
-          { date: '2026-07-08', item: 'Moisture mat', colour: 'Navy', qty: 290, unit: 'set', rate: 1.10, amount: 319.00 },
-          { date: '2026-07-21', item: 'Canvas tote', colour: 'Black', qty: 70, unit: 'pc', rate: 3.50, amount: 245.00 },
-          { date: '2026-07-29', item: 'Moisture mat', colour: 'Black', qty: 25, unit: 'pc', rate: 0.60, amount: 15.00 },
-        ],
-      },
-      {
-        workerId: 'w_g',
-        displayName: 'Worker G',
-        referenceLabel: 'Worker G',
-        pagesCount: 2,
-        totalAmount: 374.00,
-        entries: [
-          { date: '2026-07-12', item: 'Cushion cover', colour: 'Olive', qty: 170, unit: 'pc', rate: 2.20, amount: 374.00 },
-        ],
-      },
-      {
-        workerId: 'w_h',
-        displayName: 'Worker H',
-        referenceLabel: 'Worker H',
-        pagesCount: 2,
-        totalAmount: 342.00,
-        entries: [
-          { date: '2026-07-13', item: 'Linen strap', colour: 'Black', qty: 400, unit: 'pair', rate: 0.45, amount: 180.00 },
-          { date: '2026-07-24', item: 'Seam binding', colour: 'Red', qty: 90, unit: 'roll', rate: 1.80, amount: 162.00 },
-        ],
-      },
-      {
-        workerId: 'w_i',
-        displayName: 'Worker I',
-        referenceLabel: 'Worker I',
-        pagesCount: 2,
-        totalAmount: 399.50,
-        entries: [
-          { date: '2026-07-10', item: 'Moisture mat', colour: 'Black', qty: 210, unit: 'pc', rate: 0.60, amount: 126.00 },
-          { date: '2026-07-22', item: 'Quilted pouch', colour: 'Natural', qty: 110, unit: 'pc', rate: 0.85, amount: 93.50 },
-          { date: '2026-07-28', item: 'Seam binding', colour: 'Navy', qty: 100, unit: 'roll', rate: 1.80, amount: 180.00 },
-        ],
-      },
-      {
-        workerId: 'w_j',
-        displayName: 'Worker J',
-        referenceLabel: 'Worker J',
-        pagesCount: 2,
-        totalAmount: 367.50,
-        entries: [
-          { date: '2026-07-15', item: 'Canvas tote', colour: 'Natural', qty: 105, unit: 'pc', rate: 3.50, amount: 367.50 },
-        ],
-      },
-      {
-        workerId: 'w_k',
-        displayName: 'Worker K',
-        referenceLabel: 'Worker K',
-        pagesCount: 2,
-        totalAmount: 288.25,
-        entries: [
-          { date: '2026-07-17', item: 'Moisture mat', colour: 'Emerald', qty: 150, unit: 'set', rate: 1.10, amount: 165.00 },
-          { date: '2026-07-27', item: 'Quilted pouch', colour: 'Red', qty: 145, unit: 'pc', rate: 0.85, amount: 123.25 },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'hist_2026_06',
-    title: 'June payout',
-    dateRange: '01 Jun – 30 Jun 2026',
-    startDate: '2026-06-01',
-    endDate: '2026-06-30',
-    workersSubmitted: 11,
-    totalWorkers: 11,
-    totalAmount: 5031.50,
-    status: 'closed',
-    payoutDate: '2026-07-06',
-    workerSummaries: [
-      {
-        workerId: 'w_a',
-        displayName: 'Worker A',
-        referenceLabel: 'Worker A',
-        pagesCount: 4,
-        totalAmount: 770.00,
-        entries: [
-          { date: '2026-06-08', item: 'Moisture mat', colour: 'Black', qty: 400, unit: 'set', rate: 1.10, amount: 440.00 },
-          { date: '2026-06-19', item: 'Cushion cover', colour: 'Natural', qty: 150, unit: 'pc', rate: 2.20, amount: 330.00 },
-        ],
-      },
-      {
-        workerId: 'w_b',
-        displayName: 'Worker B',
-        referenceLabel: 'Worker B',
-        pagesCount: 3,
-        totalAmount: 650.00,
-        entries: [
-          { date: '2026-06-10', item: 'Canvas tote', colour: 'Olive', qty: 160, unit: 'pc', rate: 3.50, amount: 560.00 },
-          { date: '2026-06-22', item: 'Linen strap', colour: 'Black', qty: 200, unit: 'pair', rate: 0.45, amount: 90.00 },
-        ],
-      },
-      {
-        workerId: 'w_c',
-        displayName: 'Worker C',
-        referenceLabel: 'Worker C',
-        pagesCount: 3,
-        totalAmount: 625.00,
-        entries: [
-          { date: '2026-06-11', item: 'Moisture mat', colour: 'Navy', qty: 350, unit: 'set', rate: 1.10, amount: 385.00 },
-          { date: '2026-06-24', item: 'Moisture mat', colour: 'Black', qty: 400, unit: 'pc', rate: 0.60, amount: 240.00 },
-        ],
-      },
-      {
-        workerId: 'w_d',
-        displayName: 'Worker D',
-        referenceLabel: 'Worker D',
-        pagesCount: 3,
-        totalAmount: 540.00,
-        entries: [
-          { date: '2026-06-14', item: 'Seam binding', colour: 'Natural', qty: 300, unit: 'roll', rate: 1.80, amount: 540.00 },
-        ],
-      },
-      {
-        workerId: 'w_e',
-        displayName: 'Worker E',
-        referenceLabel: 'Worker E',
-        pagesCount: 2,
-        totalAmount: 382.50,
-        entries: [
-          { date: '2026-06-15', item: 'Quilted pouch', colour: 'Emerald', qty: 450, unit: 'pc', rate: 0.85, amount: 382.50 },
-        ],
-      },
-      {
-        workerId: 'w_f',
-        displayName: 'Worker F',
-        referenceLabel: 'Worker F',
-        pagesCount: 2,
-        totalAmount: 484.00,
-        entries: [
-          { date: '2026-06-16', item: 'Cushion cover', colour: 'Navy', qty: 220, unit: 'pc', rate: 2.20, amount: 484.00 },
-        ],
-      },
-      {
-        workerId: 'w_g',
-        displayName: 'Worker G',
-        referenceLabel: 'Worker G',
-        pagesCount: 2,
-        totalAmount: 350.00,
-        entries: [
-          { date: '2026-06-17', item: 'Canvas tote', colour: 'Black', qty: 100, unit: 'pc', rate: 3.50, amount: 350.00 },
-        ],
-      },
-      {
-        workerId: 'w_h',
-        displayName: 'Worker H',
-        referenceLabel: 'Worker H',
-        pagesCount: 2,
-        totalAmount: 315.00,
-        entries: [
-          { date: '2026-06-18', item: 'Linen strap', colour: 'Natural', qty: 700, unit: 'pair', rate: 0.45, amount: 315.00 },
-        ],
-      },
-      {
-        workerId: 'w_i',
-        displayName: 'Worker I',
-        referenceLabel: 'Worker I',
-        pagesCount: 2,
-        totalAmount: 330.00,
-        entries: [
-          { date: '2026-06-20', item: 'Moisture mat', colour: 'Black', qty: 300, unit: 'set', rate: 1.10, amount: 330.00 },
-        ],
-      },
-      {
-        workerId: 'w_j',
-        displayName: 'Worker J',
-        referenceLabel: 'Worker J',
-        pagesCount: 2,
-        totalAmount: 306.00,
-        entries: [
-          { date: '2026-06-21', item: 'Seam binding', colour: 'Red', qty: 170, unit: 'roll', rate: 1.80, amount: 306.00 },
-        ],
-      },
-      {
-        workerId: 'w_k',
-        displayName: 'Worker K',
-        referenceLabel: 'Worker K',
-        pagesCount: 2,
-        totalAmount: 279.00,
-        entries: [
-          { date: '2026-06-25', item: 'Moisture mat', colour: 'Black', qty: 465, unit: 'pc', rate: 0.60, amount: 279.00 },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'hist_2026_05',
-    title: 'May payout',
-    dateRange: '01 May – 31 May 2026',
-    startDate: '2026-05-01',
-    endDate: '2026-05-31',
-    workersSubmitted: 11,
-    totalWorkers: 11,
-    totalAmount: 4863.00,
-    status: 'closed',
-    payoutDate: '2026-06-05',
-    workerSummaries: [
-      {
-        workerId: 'w_a',
-        displayName: 'Worker A',
-        referenceLabel: 'Worker A',
-        pagesCount: 3,
-        totalAmount: 715.00,
-        entries: [
-          { date: '2026-05-07', item: 'Moisture mat', colour: 'Black', qty: 350, unit: 'set', rate: 1.10, amount: 385.00 },
-          { date: '2026-05-18', item: 'Cushion cover', colour: 'Natural', qty: 150, unit: 'pc', rate: 2.20, amount: 330.00 },
-        ],
-      },
-      {
-        workerId: 'w_b',
-        displayName: 'Worker B',
-        referenceLabel: 'Worker B',
-        pagesCount: 3,
-        totalAmount: 630.00,
-        entries: [
-          { date: '2026-05-09', item: 'Canvas tote', colour: 'Olive', qty: 180, unit: 'pc', rate: 3.50, amount: 630.00 },
-        ],
-      },
-      {
-        workerId: 'w_c',
-        displayName: 'Worker C',
-        referenceLabel: 'Worker C',
-        pagesCount: 3,
-        totalAmount: 581.00,
-        entries: [
-          { date: '2026-05-11', item: 'Moisture mat', colour: 'Navy', qty: 400, unit: 'set', rate: 1.10, amount: 440.00 },
-          { date: '2026-05-22', item: 'Moisture mat', colour: 'Black', qty: 235, unit: 'pc', rate: 0.60, amount: 141.00 },
-        ],
-      },
-      {
-        workerId: 'w_d',
-        displayName: 'Worker D',
-        referenceLabel: 'Worker D',
-        pagesCount: 2,
-        totalAmount: 486.00,
-        entries: [
-          { date: '2026-05-12', item: 'Seam binding', colour: 'Natural', qty: 270, unit: 'roll', rate: 1.80, amount: 486.00 },
-        ],
-      },
-      {
-        workerId: 'w_e',
-        displayName: 'Worker E',
-        referenceLabel: 'Worker E',
-        pagesCount: 2,
-        totalAmount: 391.00,
-        entries: [
-          { date: '2026-05-14', item: 'Quilted pouch', colour: 'Black', qty: 460, unit: 'pc', rate: 0.85, amount: 391.00 },
-        ],
-      },
-      {
-        workerId: 'w_f',
-        displayName: 'Worker F',
-        referenceLabel: 'Worker F',
-        pagesCount: 2,
-        totalAmount: 440.00,
-        entries: [
-          { date: '2026-05-15', item: 'Cushion cover', colour: 'Emerald', qty: 200, unit: 'pc', rate: 2.20, amount: 440.00 },
-        ],
-      },
-      {
-        workerId: 'w_g',
-        displayName: 'Worker G',
-        referenceLabel: 'Worker G',
-        pagesCount: 2,
-        totalAmount: 360.00,
-        entries: [
-          { date: '2026-05-17', item: 'Moisture mat', colour: 'Black', qty: 600, unit: 'pc', rate: 0.60, amount: 360.00 },
-        ],
-      },
-      {
-        workerId: 'w_h',
-        displayName: 'Worker H',
-        referenceLabel: 'Worker H',
-        pagesCount: 2,
-        totalAmount: 297.00,
-        entries: [
-          { date: '2026-05-19', item: 'Linen strap', colour: 'Natural', qty: 660, unit: 'pair', rate: 0.45, amount: 297.00 },
-        ],
-      },
-      {
-        workerId: 'w_i',
-        displayName: 'Worker I',
-        referenceLabel: 'Worker I',
-        pagesCount: 2,
-        totalAmount: 340.00,
-        entries: [
-          { date: '2026-05-20', item: 'Quilted pouch', colour: 'Navy', qty: 400, unit: 'pc', rate: 0.85, amount: 340.00 },
-        ],
-      },
-      {
-        workerId: 'w_j',
-        displayName: 'Worker J',
-        referenceLabel: 'Worker J',
-        pagesCount: 2,
-        totalAmount: 315.00,
-        entries: [
-          { date: '2026-05-24', item: 'Canvas tote', colour: 'Black', qty: 90, unit: 'pc', rate: 3.50, amount: 315.00 },
-        ],
-      },
-      {
-        workerId: 'w_k',
-        displayName: 'Worker K',
-        referenceLabel: 'Worker K',
-        pagesCount: 2,
-        totalAmount: 308.00,
-        entries: [
-          { date: '2026-05-26', item: 'Moisture mat', colour: 'Black', qty: 280, unit: 'set', rate: 1.10, amount: 308.00 },
-        ],
+        totalAmount: 163.4,
       },
     ],
   },

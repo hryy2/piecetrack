@@ -122,6 +122,12 @@ export const ReviewView: React.FC = () => {
               ({activePage.workerName})
             </span>
 
+            {activePage.sample && (
+              <span className="text-[11px] font-semibold text-neutral-700 bg-neutral-200 px-2 py-0.5 rounded border border-neutral-300 shrink-0">
+                Sample data
+              </span>
+            )}
+
             {activePage.status === 'flagged' ? (
               <span className="text-[11px] font-semibold text-[var(--status-check)] bg-[var(--status-check-bg)] px-2 py-0.5 rounded border border-[var(--status-check-border)] shrink-0">
                 {flaggedRowsCount} flagged {flaggedRowsCount === 1 ? 'row' : 'rows'}
@@ -239,15 +245,29 @@ export const ReviewView: React.FC = () => {
                 transform: `scale(${zoomLevel})`,
               }}
             >
-              <img
-                src={activePage.imageUrl}
-                alt="Scanned notebook handwritten log"
-                referrerPolicy="no-referrer"
-                className="max-w-[540px] w-full object-contain rounded shadow-2xl block border border-neutral-800"
-              />
+              {/* 示例页背后没有照片。与其摆一张装饰图冒充扫描件,不如留一块
+                  写明白的占位板 —— 看见它就知道右边那几行不是模型读出来的。 */}
+              {activePage.imageUrl ? (
+                <img
+                  src={activePage.imageUrl}
+                  alt="Scanned notebook handwritten log"
+                  referrerPolicy="no-referrer"
+                  className="max-w-[540px] w-full object-contain rounded shadow-2xl block border border-neutral-800"
+                />
+              ) : (
+                <div className="max-w-[540px] w-[540px] aspect-[3/4] rounded border border-dashed border-neutral-700 bg-neutral-900 flex flex-col items-center justify-center gap-2 px-8 text-center">
+                  <span className="text-neutral-400 text-sm font-medium">No photograph</span>
+                  <span className="text-neutral-500 text-xs leading-relaxed">
+                    This is sample data shipped with the app, not recognition output.
+                    Scan a notebook page and the photograph it was read from appears here.
+                  </span>
+                </div>
+              )}
 
-              {/* Bounding Box Overlays */}
-              {activePage.rows.map((row, index) => {
+              {/* Bounding Box Overlays —— 没有照片就不画框:
+                  框的意思是「这一行在照片的这个位置」,底下没照片的时候
+                  它什么也不指,只会糊在占位板上。 */}
+              {activePage.imageUrl && activePage.rows.map((row, index) => {
                 const isSelected = activeRowId === row.rowId;
                 const hasLowConf = Object.values(row.fields).some(f =>
                   isLowConfidence(f.confidence, confidenceThreshold)

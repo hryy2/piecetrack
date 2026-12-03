@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import {
   AppView,
   CurrencyConfig,
@@ -23,6 +23,7 @@ import {
   initialScannedPages,
   initialWorkers,
 } from '../mock/initialData';
+import { getConfig, toRateEntries } from '../api/client';
 import {
   aggregateOutputByUnit,
   calculateRowAmount,
@@ -191,6 +192,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [rateTable, setRateTable] = useState<RateEntry[]>(initialRateTable);
   const [ocrLanguage, setOcrLanguage] = useState<'en' | 'zh'>('zh');
   const [confidenceThreshold, setConfidenceThreshold] = useState<number>(DEFAULT_CONFIDENCE_THRESHOLD);
+
+  /**
+   * 工价表以**识别服务**为准,不以界面里的那份为准。
+   *
+   * 这之前 `rateTable` 一直是 `initialRateTable`,从来没人去服务端取过
+   * ——`toRateEntries` 写好了却没地方调用。于是 Settings 里显示一张价目表,
+   * 结算时服务按另一张算钱,两张对不上也没人看得出来。工钱算错最难查的
+   * 就是这种:**两处真相**,而出错的那处恰恰没人盯着。
+   *
+   * 服务没起就退回示例表(克隆下来不开后端也能看见界面),
+   * 但那张表的数字和 rates.example.csv 是同一份,不会凭空多出个价来。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    getConfig('6', 'en')
+      .then(cfg => { if (!cancelled) setRateTable(toRateEntries(cfg)); })
+      .catch(() => { /* 服务没起:留着示例表,ScanStatusNotice 会告诉用户连不上 */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Single Source of Truth State: workerProfiles + scanned pages + historyPeriods
   const [workerProfiles, setWorkerProfiles] = useState<WorkerProfile[]>(initialWorkers);
@@ -457,15 +477,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newRow: RecognitionRow = {
       rowId: newRowId,
       boundingBox: { x: 0.08, y: 0.62, w: 0.84, h: 0.08 },
+      // 人手加的行:空着,置信度 0,并且标成 isEdited。
+      // 原来这里预填了「防潮垫 黑 10 pc」且 confidence 全给 1.0 ——
+      // 那是在拿**人填的东西冒充模型读出来的东西**,而且是最高分的那种。
+      // 自动通过率是按置信度统计的,这样加一行就等于往里掺一个满分样本。
       fields: {
-        date: { value: '2026-08-04', confidence: 1.0 },
-        item: { value: 'Moisture mat', confidence: 1.0 },
-        colour: { value: 'Black', confidence: 1.0 },
-        qty: { value: 10, confidence: 1.0 },
-        unit: { value: 'pc', confidence: 1.0 },
+        date: { value: '', confidence: 0, isEdited: true },
+        item: { value: '', confidence: 0, isEdited: true },
+        colour: { value: '', confidence: 0, isEdited: true },
+        qty: { value: '', confidence: 0, isEdited: true },
+        unit: { value: '', confidence: 0, isEdited: true },
       },
       notes: {
-        batch: 'B-2608',
+        batch: '',
         qc: '',
       },
     };
@@ -568,32 +592,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const profile = workerProfiles.find(w => w.id === workerId);
     const workerName = profile ? formatWorkerLabel(profile.name, profile.code) : 'Worker';
 
-    const defaultRows: RecognitionRow[] = customRows || [
-      {
-        rowId: `r_${Date.now()}_1`,
-        boundingBox: { x: 0.08, y: 0.22, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-05', confidence: 0.96 },
-          item: { value: 'Moisture mat', confidence: 0.95 },
-          colour: { value: 'Black', confidence: 0.93 },
-          qty: { value: 75, confidence: 0.72 },
-          unit: { value: 'pc', confidence: 0.95 },
-        },
-        notes: { batch: 'B-2608', qc: '' },
-      },
-      {
-        rowId: `r_${Date.now()}_2`,
-        boundingBox: { x: 0.08, y: 0.32, w: 0.84, h: 0.08 },
-        fields: {
-          date: { value: '2026-08-05', confidence: 0.98 },
-          item: { value: 'Quilted pouch', confidence: 0.97 },
-          colour: { value: 'Natural', confidence: 0.91 },
-          qty: { value: 40, confidence: 0.94 },
-          unit: { value: 'pc', confidence: 0.96 },
-        },
-        notes: { batch: 'B-2608', qc: '' },
-      },
-    ];
+    // 没有识别结果就是没有,**不拿编好的两行顶上**。
+    // 原来这里在 customRows 缺席时塞进「防潮垫 75 pc / Quilted pouch 40 pc」,
+    // 还带着 0.95 的置信度 —— 识别一旦失败,界面上反而会多出两行看着
+    // 挺像样的假账。现在落到这里就是一页空的,人一眼看得出不对。
+    const defaultRows: RecognitionRow[] = customRows || [];
 
     const hasLow = defaultRows.some(r =>
       Object.values(r.fields).some(f => isLowConfidence(f.confidence, confidenceThreshold))
@@ -604,7 +607,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       workerId,
       workerName,
       notebookLabel: notebookLabel || `${workerName} - new scan`,
-      imageUrl: scannedImageUrl || '/src/assets/images/notebook_page_workshop_1791250444593.jpg',
+      imageUrl: scannedImageUrl || '',
       status: hasLow ? 'flagged' : 'approved',
       scannedAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
       rows: defaultRows,

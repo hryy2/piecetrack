@@ -20,8 +20,11 @@ export const ScanView: React.FC = () => {
 
   const defaultWorker = activeWorkers.find(w => w.status === 'not_in') || activeWorkers[0];
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>(defaultWorker?.id || '');
-  const [notebookLabel, setNotebookLabel] = useState<string>('August production sheet - p.18');
-  const [selectedFileName, setSelectedFileName] = useState<string>('sample_workshop_notebook_page.jpg');
+  // 脚手架在这两处预填了 'August production sheet - p.18' 和
+  // 'sample_workshop_notebook_page.jpg' —— 还没选文件就显示着一个文件名,
+  // 页面标题也默认是个不存在的册子。留空,等人真填、真选。
+  const [notebookLabel, setNotebookLabel] = useState<string>('');
+  const [selectedFileName, setSelectedFileName] = useState<string>('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [processingStage, setProcessingStage] = useState<number>(0);
@@ -235,15 +238,19 @@ export const ScanView: React.FC = () => {
                   />
                 )}
 
-                <div className="mt-4 inline-flex items-center gap-2 px-3 py-2 bg-white rounded-lg border border-neutral-200 text-xs text-neutral-600 shadow-2xs max-w-full">
-                  <FileImage className="w-4 h-4 text-[var(--brand-600)] shrink-0" />
-                  <span className="font-medium text-neutral-800 truncate">
-                    {selectedFileName}
-                  </span>
-                  <span className="text-[10px] text-[var(--brand-700)] bg-[var(--brand-50)] px-1.5 py-0.5 rounded font-medium shrink-0">
-                    Ready
-                  </span>
-                </div>
+                {/* 没选文件就别显示「Ready」—— 这个条原来一进页面就亮着,
+                    写着一个并不存在的文件名。 */}
+                {selectedFileName && (
+                  <div className="mt-4 inline-flex items-center gap-2 px-3 py-2 bg-white rounded-lg border border-neutral-200 text-xs text-neutral-600 shadow-2xs max-w-full">
+                    <FileImage className="w-4 h-4 text-[var(--brand-600)] shrink-0" />
+                    <span className="font-medium text-neutral-800 truncate">
+                      {selectedFileName}
+                    </span>
+                    <span className="text-[10px] text-[var(--brand-700)] bg-[var(--brand-50)] px-1.5 py-0.5 rounded font-medium shrink-0">
+                      Ready
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Mobile-only explicit side-by-side Take photo & Choose file buttons */}

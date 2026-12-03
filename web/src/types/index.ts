@@ -77,7 +77,14 @@ export interface ScannedPage {
   pageId: string;
   workerId: string;
   workerName: string;
+  /** Empty on the seed sample page: there is no photograph behind it. */
   imageUrl: string;
+  /**
+   * Seed data shipped with the app so the interface is not blank before the
+   * first scan. Never set on a page that came back from the service — the
+   * interface marks these so nobody reads them as recognition output.
+   */
+  sample?: boolean;
   status: 'flagged' | 'approved';
   scannedAt: string;
   notebookLabel?: string;

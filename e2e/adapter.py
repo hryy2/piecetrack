@@ -20,11 +20,17 @@
 import hashlib
 
 ITEM_EN  = {"防潮垫":"Moisture mat", "狗罩":"Dog cover", "雪挡":"Snow guard",
-            "防尘罩":"Dust cover", "保温桶":"Insulated bucket"}
+            "防尘罩":"Dust cover", "保温桶":"Insulated bucket",
+            # 毛垫是后加的品类,当时漏了译名 —— 英文界面上只有它一个
+            # 还显示中文。颜色账整本都是毛垫,所以这一条漏了格外显眼。
+            "毛垫":"Car seat pad"}
 COLOR_EN = {"黑":"Black","白":"White","灰":"Grey","红":"Red","黄":"Yellow",
             "蓝":"Navy","绿":"Green","紫":"Purple","粉":"Pink","咖":"Coffee",
             "米":"Natural","卡其黄":"Khaki"}
-UNIT_EN  = {"套":"set","方":"sq m","条":"strip","张":"sheet","个":"pc"}
+# 「方」原先译成 sq m —— 错的,而且错得危险:那是**面积**,会让人以为
+# 工价按平方米算。方 = 方垫(前排主副驾各一个),条 = 长条垫(后排连着的),
+# 两方加一条等于一套。三个都是「数几件」,不是量尺寸。
+UNIT_EN  = {"套":"set","方":"square pad","条":"long pad","张":"sheet","个":"pc"}
 
 def _en(v, table):
     if not v: return v
@@ -185,6 +191,10 @@ def page(recs, settled, schema, cols, rows_y, img_shape, *,
     return {"pageId": page_id, "workerId": worker_id, "workerName": worker_name,
             "notebookLabel": f"{worker_name} · {scanned_at[:10]}",
             "imageUrl": image_url,
+            # 这页是哪本账(6=产品账,5=颜色账)。前端的列定义两本不一样,
+            # 不告诉它用了哪本,它就只能一直按一本画 —— 产品账的页面上
+            # 于是每行都挂着一个永远空着的 Colour 列。
+            "schema": len(schema),
             "status": "flagged" if flagged else "approved",
             "scannedAt": scanned_at, "rows": out_rows,
             "total": settled["合计"], "autoPassed": settled["自动通过"],

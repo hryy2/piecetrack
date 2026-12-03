@@ -39,6 +39,8 @@ export interface ServerPage {
   workerName: string;
   notebookLabel: string;
   imageUrl: string;
+  /** Which ledger this page is: 6 = product ledger, 5 = colour ledger. */
+  schema?: 5 | 6;
   status: 'flagged' | 'approved';
   scannedAt: string;
   rows: ServerRow[];
