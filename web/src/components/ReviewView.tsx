@@ -17,9 +17,11 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   calculateRowAmount,
+  fieldNeedsReview,
   formatCurrency,
   formatDate,
   isLowConfidence,
+  rowNeedsReview,
 } from '../utils/formatters';
 
 export const ReviewView: React.FC = () => {
@@ -90,8 +92,23 @@ export const ReviewView: React.FC = () => {
 
   // Count low-confidence rows on this page
   const flaggedRowsCount = activePage.rows.filter(row =>
-    Object.values(row.fields).some(f => isLowConfidence(f.confidence, confidenceThreshold))
+    rowNeedsReview(row, confidenceThreshold)
   ).length;
+
+  /**
+   * 两本账的列不一样:颜色账是 日/品类/数量/单位/颜色,产品账是
+   * 月日/品类/规格/数量/单价 —— **产品账根本没有颜色这一列**。
+   *
+   * 这张表原先是照着颜色账写死的,于是扫产品账的时候,每一行品类
+   * 后面都吊着一个空的颜色格,占位符写着 "Variant",表头也一直挂着
+   * "· colour"。界面在问一个这本账上不存在的问题。
+   *
+   * 规矩:**这一页里没有任何一行填着这个字段,就不显示这一列。**
+   * 比照着 schema 硬切更稳 —— 空列该消失,不管它为什么空。
+   */
+  const pageHasColour = activePage.rows.some(
+    row => String(row.fields['colour']?.value ?? '').trim() !== ''
+  );
 
   // Navigation between pages
   const currentIndex = pages.findIndex(p => p.pageId === selectedPageId);
@@ -269,9 +286,7 @@ export const ReviewView: React.FC = () => {
                   它什么也不指,只会糊在占位板上。 */}
               {activePage.imageUrl && activePage.rows.map((row, index) => {
                 const isSelected = activeRowId === row.rowId;
-                const hasLowConf = Object.values(row.fields).some(f =>
-                  isLowConfidence(f.confidence, confidenceThreshold)
-                );
+                const hasLowConf = rowNeedsReview(row, confidenceThreshold);
 
                 const box = row.boundingBox || {
                   x: 0.08,
@@ -391,7 +406,9 @@ export const ReviewView: React.FC = () => {
 
                 <tr className="bg-neutral-50/90 text-[11px] text-neutral-500 font-medium">
                   <th className="py-2 px-3 font-semibold text-neutral-700 w-24">Date</th>
-                  <th className="py-2 px-3 font-semibold text-neutral-700">Item · colour</th>
+                  <th className="py-2 px-3 font-semibold text-neutral-700">
+                    {pageHasColour ? 'Item · colour' : 'Item'}
+                  </th>
                   <th className="py-2 px-3 font-semibold text-neutral-700 text-right w-16">Qty</th>
                   <th className="py-2 px-3 font-semibold text-neutral-700 text-right w-20">Rate</th>
                   <th className="py-2 px-3 font-semibold text-neutral-700 text-right w-24 border-r-2 border-neutral-300">Amount</th>
@@ -408,9 +425,7 @@ export const ReviewView: React.FC = () => {
               <tbody className="divide-y divide-neutral-200/60">
                 {activePage.rows.map((row, index) => {
                   const isSelected = activeRowId === row.rowId;
-                  const rowHasLowConfidence = Object.values(row.fields).some(f =>
-                    isLowConfidence(f.confidence, confidenceThreshold)
-                  );
+                  const rowHasLowConfidence = rowNeedsReview(row, confidenceThreshold);
                   const { rate, amount, unpriced, reason } = calculateRowAmount(row, rateTable);
                   const displayLineNum = row.lineLabel || String(index + 1);
 
@@ -439,6 +454,7 @@ export const ReviewView: React.FC = () => {
                       <td className="py-3 px-3">
                         <EditableCell
                           value={row.fields['date']?.value}
+                          needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                           confidence={row.fields['date']?.confidence}
                           threshold={confidenceThreshold}
                           type="date"
@@ -470,6 +486,7 @@ export const ReviewView: React.FC = () => {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <EditableCell
                             value={row.fields['item']?.value}
+                            needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                             confidence={row.fields['item']?.confidence}
                             threshold={confidenceThreshold}
                             type="text"
@@ -488,28 +505,33 @@ export const ReviewView: React.FC = () => {
                             className="font-medium"
                           />
 
-                          <span className="text-neutral-400 font-normal">·</span>
+                          {pageHasColour && (
+                            <>
+                              <span className="text-neutral-400 font-normal">·</span>
 
-                          <EditableCell
-                            value={row.fields['colour']?.value}
-                            confidence={row.fields['colour']?.confidence}
-                            threshold={confidenceThreshold}
-                            type="text"
-                            placeholder="Variant"
-                            isEditing={
-                              activeEditingCell?.rowId === row.rowId &&
-                              activeEditingCell?.fieldKey === 'colour'
-                            }
-                            onStartEdit={() =>
-                              setActiveEditingCell({ rowId: row.rowId, fieldKey: 'colour' })
-                            }
-                            onCommit={newVal => {
-                              updateRowField(activePage.pageId, row.rowId, 'colour', newVal);
-                              setActiveEditingCell(null);
-                            }}
-                            onCancel={() => setActiveEditingCell(null)}
-                            className="text-neutral-600"
-                          />
+                              <EditableCell
+                                value={row.fields['colour']?.value}
+                                needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
+                                confidence={row.fields['colour']?.confidence}
+                                threshold={confidenceThreshold}
+                                type="text"
+                                placeholder="Variant"
+                                isEditing={
+                                  activeEditingCell?.rowId === row.rowId &&
+                                  activeEditingCell?.fieldKey === 'colour'
+                                }
+                                onStartEdit={() =>
+                                  setActiveEditingCell({ rowId: row.rowId, fieldKey: 'colour' })
+                                }
+                                onCommit={newVal => {
+                                  updateRowField(activePage.pageId, row.rowId, 'colour', newVal);
+                                  setActiveEditingCell(null);
+                                }}
+                                onCancel={() => setActiveEditingCell(null)}
+                                className="text-neutral-600"
+                              />
+                            </>
+                          )}
                         </div>
                         {row.dimensions && (
                           <div
@@ -530,6 +552,7 @@ export const ReviewView: React.FC = () => {
                         <div className="flex items-center justify-end gap-1">
                           <EditableCell
                             value={row.fields['qty']?.value}
+                            needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                             confidence={row.fields['qty']?.confidence}
                             threshold={confidenceThreshold}
                             extraTooltip={row.qtyBreakdown}
@@ -555,6 +578,7 @@ export const ReviewView: React.FC = () => {
 
                           <EditableCell
                             value={row.fields['unit']?.value}
+                            needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                             confidence={row.fields['unit']?.confidence}
                             threshold={confidenceThreshold}
                             type="text"
@@ -658,9 +682,7 @@ export const ReviewView: React.FC = () => {
           <div className="md:hidden p-3 space-y-3 bg-[var(--surface-page)]">
             {activePage.rows.map((row, index) => {
               const isSelected = activeRowId === row.rowId;
-              const rowHasLowConfidence = Object.values(row.fields).some(f =>
-                isLowConfidence(f.confidence, confidenceThreshold)
-              );
+              const rowHasLowConfidence = rowNeedsReview(row, confidenceThreshold);
               const { rate, amount, unpriced, reason } = calculateRowAmount(row, rateTable);
               const displayLineNum = row.lineLabel || String(index + 1);
 
@@ -691,6 +713,7 @@ export const ReviewView: React.FC = () => {
                       )}
                       <EditableCell
                         value={row.fields['date']?.value}
+                        needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                         confidence={row.fields['date']?.confidence}
                         threshold={confidenceThreshold}
                         type="date"
@@ -729,6 +752,7 @@ export const ReviewView: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5 text-sm">
                       <EditableCell
                         value={row.fields['item']?.value}
+                        needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                         confidence={row.fields['item']?.confidence}
                         threshold={confidenceThreshold}
                         type="text"
@@ -746,26 +770,31 @@ export const ReviewView: React.FC = () => {
                         onCancel={() => setActiveEditingCell(null)}
                         className="font-semibold"
                       />
-                      <span className="text-neutral-400">·</span>
-                      <EditableCell
-                        value={row.fields['colour']?.value}
-                        confidence={row.fields['colour']?.confidence}
-                        threshold={confidenceThreshold}
-                        type="text"
-                        placeholder="Variant"
-                        isEditing={
-                          activeEditingCell?.rowId === row.rowId &&
-                          activeEditingCell?.fieldKey === 'colour'
-                        }
-                        onStartEdit={() =>
-                          setActiveEditingCell({ rowId: row.rowId, fieldKey: 'colour' })
-                        }
-                        onCommit={newVal => {
-                          updateRowField(activePage.pageId, row.rowId, 'colour', newVal);
-                          setActiveEditingCell(null);
-                        }}
-                        onCancel={() => setActiveEditingCell(null)}
-                      />
+                      {pageHasColour && (
+                        <>
+                          <span className="text-neutral-400">·</span>
+                          <EditableCell
+                            value={row.fields['colour']?.value}
+                            needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
+                            confidence={row.fields['colour']?.confidence}
+                            threshold={confidenceThreshold}
+                            type="text"
+                            placeholder="Variant"
+                            isEditing={
+                              activeEditingCell?.rowId === row.rowId &&
+                              activeEditingCell?.fieldKey === 'colour'
+                            }
+                            onStartEdit={() =>
+                              setActiveEditingCell({ rowId: row.rowId, fieldKey: 'colour' })
+                            }
+                            onCommit={newVal => {
+                              updateRowField(activePage.pageId, row.rowId, 'colour', newVal);
+                              setActiveEditingCell(null);
+                            }}
+                            onCancel={() => setActiveEditingCell(null)}
+                          />
+                        </>
+                      )}
                     </div>
                     {row.dimensions && (
                       <div
@@ -787,6 +816,7 @@ export const ReviewView: React.FC = () => {
                       <span className="text-neutral-500">Qty:</span>
                       <EditableCell
                         value={row.fields['qty']?.value}
+                        needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                         confidence={row.fields['qty']?.confidence}
                         threshold={confidenceThreshold}
                         extraTooltip={row.qtyBreakdown}
@@ -811,6 +841,7 @@ export const ReviewView: React.FC = () => {
                       />
                       <EditableCell
                         value={row.fields['unit']?.value}
+                        needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                         confidence={row.fields['unit']?.confidence}
                         threshold={confidenceThreshold}
                         type="text"
@@ -947,6 +978,8 @@ interface EditableCellProps {
   value: string | number | undefined;
   confidence?: number;
   threshold?: number;
+  /** 服务端说这一格要人看。和置信度是或的关系,哪个说要就标出来。 */
+  needsReview?: boolean;
   extraTooltip?: string;
   type?: 'text' | 'number' | 'date';
   format?: 'date';
@@ -963,6 +996,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
   value,
   confidence,
   threshold,
+  needsReview,
   extraTooltip,
   type = 'text',
   format,
@@ -975,7 +1009,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
   onCancel,
 }) => {
   const [tempVal, setTempVal] = useState<string>(String(value ?? ''));
-  const isLow = isLowConfidence(confidence, threshold);
+  const isLow = needsReview === true || isLowConfidence(confidence, threshold);
 
   if (isEditing) {
     return (

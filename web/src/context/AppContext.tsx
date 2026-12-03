@@ -29,7 +29,7 @@ import {
   calculateRowAmount,
   DEFAULT_CONFIDENCE_THRESHOLD,
   formatWorkerLabel,
-  isLowConfidence,
+  rowNeedsReview,
 } from '../utils/formatters';
 
 interface NewWorkerInput {
@@ -285,9 +285,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setConfidenceThreshold(clamped);
     setPages(prev =>
       prev.map(p => {
-        const hasLow = p.rows.some(row =>
-          Object.values(row.fields).some(f => isLowConfidence(f.confidence, clamped))
-        );
+        const hasLow = p.rows.some(row => rowNeedsReview(row, clamped));
         return {
           ...p,
           status: hasLow ? ('flagged' as const) : ('approved' as const),
@@ -433,9 +431,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         });
 
-        const hasLow = updatedRows.some(row =>
-          Object.values(row.fields).some(f => isLowConfidence(f.confidence, confidenceThreshold))
-        );
+        const hasLow = updatedRows.some(row => rowNeedsReview(row, confidenceThreshold));
 
         return {
           ...p,
@@ -505,9 +501,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map(p => {
         if (p.pageId !== pageId) return p;
         const filtered = p.rows.filter(r => r.rowId !== rowId);
-        const hasLow = filtered.some(row =>
-          Object.values(row.fields).some(f => isLowConfidence(f.confidence, confidenceThreshold))
-        );
+        const hasLow = filtered.some(row => rowNeedsReview(row, confidenceThreshold));
         return {
           ...p,
           status: hasLow ? ('flagged' as const) : ('approved' as const),
@@ -598,9 +592,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // 挺像样的假账。现在落到这里就是一页空的,人一眼看得出不对。
     const defaultRows: RecognitionRow[] = customRows || [];
 
-    const hasLow = defaultRows.some(r =>
-      Object.values(r.fields).some(f => isLowConfidence(f.confidence, confidenceThreshold))
-    );
+    const hasLow = defaultRows.some(r => rowNeedsReview(r, confidenceThreshold));
 
     const newPage: ScannedPage = {
       pageId: newPageId,

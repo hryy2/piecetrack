@@ -82,6 +82,44 @@ export function isLowConfidence(
 }
 
 /**
+ * 这一格要不要人看 —— 两个来源,**哪个说要就是要**。
+ *
+ * 1. 界面自己的置信度阈值
+ * 2. 服务端随每一行返回的 `reviewFields`
+ *
+ * 之前只看第一条,服务端的判断在 client.ts 里定义了类型却没人用过。
+ * 于是出现了这种事:颜色账上月份那一列,厂里只在最上面写一次,下面空着。
+ * 空格子的置信度是 **1.0** —— 「我确定这格是空的」,这句本身没说错 ——
+ * 可整行因此没有日期。服务端把它标成 needsReview,界面按置信度一算
+ * 1.0 > 阈值,把它显示成一行干净的、不用核的记录。
+ *
+ * 少报比多报危险得多:多标一行,人多看一眼;少标一行,错的工钱直接发出去。
+ */
+export function fieldNeedsReview(
+  row: RecognitionRow,
+  key: string,
+  threshold?: number
+): boolean {
+  const served = row as RecognitionRow & { reviewFields?: string[] };
+  // 人已经改过这一格了,就不必再催人看第二遍。
+  if (row.fields[key]?.isEdited) return false;
+  if (served.reviewFields?.includes(key)) return true;
+  return isLowConfidence(row.fields[key]?.confidence, threshold);
+}
+
+/**
+ * 整行要不要人看,一句话:**任何一格要人看,或者这行定不了价。**
+ *
+ * 划掉的行除外 —— 账上已经划了,既不发钱也不用核。
+ */
+export function rowNeedsReview(row: RecognitionRow, threshold?: number): boolean {
+  const served = row as RecognitionRow & { amount?: number | null; void?: boolean };
+  if (served.void) return false;
+  if (served.amount === null) return true;
+  return Object.keys(row.fields).some(key => fieldNeedsReview(row, key, threshold));
+}
+
+/**
  * Match a row with the workshop's piece rate table.
  * Primary key is the combination of rate-participating fields (Item + Unit + optional Colour).
  */
