@@ -38,6 +38,28 @@ def display(field, v, lang):
             "COLOR": lambda x: _en(x, COLOR_EN),
             "UNIT": lambda x: _en(x, UNIT_EN)}.get(field, lambda x: x)(v)
 
+# 转人工的原因要跟着界面语言走 —— 英文界面上弹中文提示没法看。
+# 这些字符串在 payroll.py 里产生,是给人读的,不是状态码。
+from payroll import MSG as _MSG          # 原文从 payroll 来,不手打
+
+EXPLAIN_EN = {
+    _MSG["no_rate"]:   "The rate card has no entry for this item and size — needs a person",
+    _MSG["seen_only"]: "Seen on the ledger but not priced on the rate card — needs a person",
+    _MSG["no_qty"]:    "Quantity not readable — needs a person",
+    _MSG["void"]:      "Struck out on the page — not paid",
+}
+
+def explain(msg, lang):
+    """原文照查;查不到就原样返回,**不要自己编一句英文**。
+    对不上说明 payroll 那边新加了一种情况,应该在这里补,而不是糊过去。"""
+    if not msg or lang != "en": return msg
+    if msg in EXPLAIN_EN: return EXPLAIN_EN[msg]
+    if msg.startswith("账上写") and "表里是" in msg:
+        a = msg.replace("账上写 ", "").split(",表里是 ")
+        if len(a) == 2:
+            return f"Page says {a[0]}, rate card says {a[1].replace(',对不上','')} — they disagree"
+    return msg
+
 # 后端列名 -> 前端 field key
 KEY = {"MONTH":"date", "DAY":"date", "ITEM":"item", "SIZE":"size",
        "QTY":"qty", "UNIT":"unit", "COLOR":"colour", "PRICE":"writtenRate"}
@@ -155,7 +177,7 @@ def page(recs, settled, schema, cols, rows_y, img_shape, *,
              "void": bool(s.get("作废")), "needsReview": low or s.get("金额") is None,
              "reviewFields": sorted(set(low)),
              "qty": s.get("数量"), "rate": s.get("单价"), "amount": s.get("金额"),
-             "explain": s.get("说明")}
+             "explain": explain(s.get("说明"), lang)}
         if "SIZE" in schema and rec.get("SIZE"): r["dimensions"] = rec["SIZE"]
         if "+" in rec.get("QTY", ""): r["qtyBreakdown"] = rec["QTY"].replace("+", " + ")
         flagged = flagged or bool(r["needsReview"])

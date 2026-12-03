@@ -85,45 +85,88 @@ export function isLowConfidence(
  * Match a row with the workshop's piece rate table.
  * Primary key is the combination of rate-participating fields (Item + Unit + optional Colour).
  */
+/**
+ * Find the rate card row for a scanned row. Exact matches only.
+ *
+ * There used to be a fallback here: if (item, unit) matched nothing, it returned the first
+ * rate row with the same item. That silently prices an unknown size at some other size's
+ * rate — and a size the rate card does not list is exactly the case a person has to look at,
+ * because changing a size changes somebody's pay. It now returns undefined and the row is
+ * marked unpriced.
+ */
 export function matchRate(row: RecognitionRow, rateTable: RateEntry[]): RateEntry | undefined {
   const itemVal = String(row.fields['item']?.value || '').trim().toLowerCase();
+  const sizeVal = String(row.fields['size']?.value || '').trim().toLowerCase();
   const unitVal = String(row.fields['unit']?.value || '').trim().toLowerCase();
   const colourVal = String(row.fields['colour']?.value || '').trim().toLowerCase();
+  if (!itemVal) return undefined;
 
+  const eq = (a: string | undefined, b: string) => (a ?? '').trim().toLowerCase() === b;
+
+  // Colour never sets the price on its own, but an explicit colour row wins if one exists.
   if (colourVal) {
-    const exactColourMatch = rateTable.find(r =>
-      r.item.toLowerCase() === itemVal &&
-      r.unit.toLowerCase() === unitVal &&
-      r.colour?.toLowerCase() === colourVal
-    );
-    if (exactColourMatch) return exactColourMatch;
+    const m = rateTable.find(r => eq(r.item, itemVal) && eq(r.unit, unitVal) && eq(r.colour, colourVal));
+    if (m) return m;
   }
+  // The second key is a size on the product ledger and a unit on the colour ledger.
+  // The service puts whichever applies in `unit`; see rateKeyName in /api/config.
+  const second = sizeVal || unitVal;
+  const m = rateTable.find(r => eq(r.item, itemVal) && eq(r.unit, second));
+  if (m) return m;
 
-  const exactItemUnit = rateTable.find(r =>
-    r.item.toLowerCase() === itemVal &&
-    r.unit.toLowerCase() === unitVal
-  );
-  if (exactItemUnit) return exactItemUnit;
-
-  const fallbackItem = rateTable.find(r =>
-    r.item.toLowerCase() === itemVal
-  );
-  return fallbackItem;
+  // A product that genuinely has no second key (its rate row carries an empty one).
+  if (!second) return rateTable.find(r => eq(r.item, itemVal) && (r.unit ?? '').trim() === '');
+  return undefined;
 }
 
 /**
  * Calculate amount for a row based on matched rate (dimensions never enter calculation).
  */
+/**
+ * What a row is worth.
+ *
+ * `rate` and `amount` are null when the rate card cannot price the row — **not zero**.
+ * Zero is a number, and a row quietly worth zero disappears into a total that nobody can
+ * see is short. Null forces the caller to decide what to show, and the reviewer sees it.
+ *
+ * A row the service already priced carries its own `rate`/`amount`, computed against the
+ * single rate card the wages are actually paid from. Those win. The local calculation is
+ * the fallback for rows that never went through the service (seed data, manual entry).
+ */
 export function calculateRowAmount(row: RecognitionRow, rateTable: RateEntry[]): {
-  rate: number;
-  amount: number;
+  rate: number | null;
+  amount: number | null;
   matchedRate?: RateEntry;
+  unpriced: boolean;
+  reason?: string;
 } {
+  const served = row as RecognitionRow & {
+    rate?: number | null; amount?: number | null; explain?: string; void?: boolean;
+  };
+  if (served.void) {
+    return { rate: null, amount: null, unpriced: true, reason: 'Struck out on the page' };
+  }
+  if (served.amount !== undefined) {
+    return served.amount === null
+      ? { rate: null, amount: null, unpriced: true, reason: served.explain ?? 'Not priced by the rate card' }
+      : { rate: served.rate ?? null, amount: served.amount, unpriced: false };
+  }
+
   const matched = matchRate(row, rateTable);
-  const qtyVal = Number(row.fields['qty']?.value) || 0;
-  const rate = matched ? matched.rate : 0;
-  const amount = Number((qtyVal * rate).toFixed(4));
-  return { rate, amount, matchedRate: matched };
+  if (!matched) {
+    return { rate: null, amount: null, unpriced: true, reason: 'No rate for this item and size' };
+  }
+  const qtyVal = Number(row.fields['qty']?.value);
+  if (!Number.isFinite(qtyVal)) {
+    return { rate: matched.rate, amount: null, matchedRate: matched, unpriced: true,
+             reason: 'Quantity not readable' };
+  }
+  return {
+    rate: matched.rate,
+    amount: Number((qtyVal * matched.rate).toFixed(4)),
+    matchedRate: matched,
+    unpriced: false,
+  };
 }
 
 /**

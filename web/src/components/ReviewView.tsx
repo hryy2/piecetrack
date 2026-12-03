@@ -83,7 +83,8 @@ export const ReviewView: React.FC = () => {
   const pageTotal = useMemo(() => {
     return activePage.rows.reduce((sum, row) => {
       const { amount } = calculateRowAmount(row, rateTable);
-      return sum + amount;
+      // 算不出钱的行不计入页合计 —— 它不是 0,是「还不知道」
+      return sum + (amount ?? 0);
     }, 0);
   }, [activePage.rows, rateTable]);
 
@@ -390,7 +391,7 @@ export const ReviewView: React.FC = () => {
                   const rowHasLowConfidence = Object.values(row.fields).some(f =>
                     isLowConfidence(f.confidence, confidenceThreshold)
                   );
-                  const { rate, amount } = calculateRowAmount(row, rateTable);
+                  const { rate, amount, unpriced, reason } = calculateRowAmount(row, rateTable);
                   const displayLineNum = row.lineLabel || String(index + 1);
 
                   return (
@@ -565,17 +566,23 @@ export const ReviewView: React.FC = () => {
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-neutral-600">
-                        {rate > 0 ? (
+                        {rate !== null && rate > 0 ? (
                           formatCurrency(rate, currency)
                         ) : (
-                          <span className="text-[10px] text-[var(--status-check)] bg-[var(--status-check-bg)] px-1 py-0.5 rounded" title="Unmatched rate">
+                          <span className="text-[10px] text-[var(--status-check)] bg-[var(--status-check-bg)] px-1 py-0.5 rounded" title={reason ?? 'Unmatched rate'}>
                             No rate
                           </span>
                         )}
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold border-r-2 border-neutral-300">
-                        {formatCurrency(amount, currency)}
+                        {amount !== null ? formatCurrency(amount, currency) : (
+                          // 不显示 0 —— 一行悄悄值 0 元,会从合计里消失而没人看得出少了什么
+                          <span className="text-[10px] font-sans font-medium text-[var(--status-check)] bg-[var(--status-check-bg)] px-1.5 py-0.5 rounded"
+                                title={reason ?? 'Not priced'}>
+                            Needs a person
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3 px-3 bg-stone-50/70 border-r border-neutral-200/50">
@@ -634,7 +641,7 @@ export const ReviewView: React.FC = () => {
               const rowHasLowConfidence = Object.values(row.fields).some(f =>
                 isLowConfidence(f.confidence, confidenceThreshold)
               );
-              const { rate, amount } = calculateRowAmount(row, rateTable);
+              const { rate, amount, unpriced, reason } = calculateRowAmount(row, rateTable);
               const displayLineNum = row.lineLabel || String(index + 1);
 
               return (
@@ -810,12 +817,15 @@ export const ReviewView: React.FC = () => {
                         </span>
                       )}
                       <span className="text-neutral-400 font-mono">
-                        @ {rate > 0 ? formatCurrency(rate, currency) : 'No rate'}
+                        @ {rate !== null && rate > 0 ? formatCurrency(rate, currency) : 'No rate'}
                       </span>
                     </div>
 
                     <div className="font-mono font-bold text-sm tabular-nums">
-                      {formatCurrency(amount, currency)}
+                      {amount !== null ? formatCurrency(amount, currency) : (
+                        <span className="text-[10px] font-sans font-medium text-[var(--status-check)]"
+                              title={reason ?? 'Not priced'}>Needs a person</span>
+                      )}
                     </div>
                   </div>
 

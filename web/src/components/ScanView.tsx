@@ -10,9 +10,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatWorkerLabel } from '../utils/formatters';
+import { scanPage, imageUrl as absoluteImageUrl } from '../api/client';
+import type { ServerRow } from '../api/client';
+import { ScanStatusNotice } from './ScanStatusNotice';
+import type { ScanNotice } from './ScanStatusNotice';
 
 export const ScanView: React.FC = () => {
-  const { activeWorkers, addNewScannedUpload } = useApp();
+  const { activeWorkers, addNewScannedUpload, period } = useApp();
 
   const defaultWorker = activeWorkers.find(w => w.status === 'not_in') || activeWorkers[0];
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>(defaultWorker?.id || '');
@@ -21,6 +25,8 @@ export const ScanView: React.FC = () => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [processingStage, setProcessingStage] = useState<number>(0);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [notice, setNotice] = useState<ScanNotice | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +50,8 @@ export const ScanView: React.FC = () => {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setSelectedFile(file);
+    setNotice(null);
     setSelectedFileName(file.name);
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -51,26 +59,59 @@ export const ScanView: React.FC = () => {
     setPreviewUrl(URL.createObjectURL(file));
   };
 
-  const handleStartProcessing = () => {
-    if (!selectedWorkerId) return;
+  /**
+   * Send the photograph to the recognition service.
+   *
+   * Four outcomes, and three of them are the service declining to produce numbers it
+   * cannot stand behind. Only `ok` creates a page; the rest put a notice on screen and
+   * leave the file selected so the person can retry or answer a question.
+   */
+  const runScan = async (schema?: '5' | '6') => {
+    if (!selectedWorkerId || !selectedFile) return;
+    const worker = activeWorkers.find(w => w.id === selectedWorkerId);
+    setNotice(null);
     setIsProcessing(true);
     setProcessingStage(1);
 
-    // Simulate the recognition model pipeline stages
-    setTimeout(() => {
-      setProcessingStage(2);
-    }, 900);
+    // The stage ticker is cosmetic; the request below is what actually takes the time.
+    const t2 = setTimeout(() => setProcessingStage(2), 700);
+    const t3 = setTimeout(() => setProcessingStage(3), 1600);
 
-    setTimeout(() => {
-      setProcessingStage(3);
-    }, 1800);
+    try {
+      const result = await scanPage(selectedFile, {
+        workerId: selectedWorkerId,
+        workerName: worker ? formatWorkerLabel(worker.name, worker.code) : 'Worker',
+        // The ledger carries no year — it comes from the pay period being settled.
+        year: period.year,
+        periodMonth: new Date(`${period.startDate}T00:00:00`).getMonth() + 1 || undefined,
+        schema,
+        lang: 'en',
+      });
 
-    setTimeout(() => {
+      if (result.status !== 'ok') {
+        setNotice({ kind: result.status, result });
+        return;
+      }
+      addNewScannedUpload(
+        selectedWorkerId,
+        notebookLabel,
+        result.page.rows as ServerRow[],
+        absoluteImageUrl(result.page.imageUrl)
+      );
+    } catch (err) {
+      setNotice({
+        kind: 'offline',
+        message: err instanceof Error ? err.message : 'The request did not complete.',
+      });
+    } finally {
+      clearTimeout(t2);
+      clearTimeout(t3);
       setIsProcessing(false);
       setProcessingStage(0);
-      addNewScannedUpload(selectedWorkerId, notebookLabel);
-    }, 2600);
+    }
   };
+
+  const handleStartProcessing = () => { void runScan(); };
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden bg-[var(--surface-page)]">
@@ -263,6 +304,17 @@ export const ScanView: React.FC = () => {
               />
             </div>
 
+            {/* 服务没读出页面时的四种结局之一 —— 不是报错,是它拒绝给不敢负责的数字 */}
+            {notice && (
+              <div className="pt-1">
+                <ScanStatusNotice
+                  notice={notice}
+                  onPickSchema={schema => { setNotice(null); void runScan(schema); }}
+                  onDismiss={() => setNotice(null)}
+                />
+              </div>
+            )}
+
             {/* Primary Action Button */}
             <div className="pt-3 flex flex-col md:flex-row md:items-center justify-between gap-3 border-t border-neutral-100">
               <div className="text-[11px] text-neutral-400">
@@ -272,7 +324,7 @@ export const ScanView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleStartProcessing}
-                disabled={!selectedWorkerId}
+                disabled={!selectedWorkerId || !selectedFile || isProcessing}
                 className="w-full md:w-auto px-6 py-3 min-h-[44px] text-xs font-semibold text-white bg-[var(--brand-600)] hover:bg-[var(--brand-700)] disabled:opacity-50 rounded-lg transition-colors flex items-center justify-center gap-2 shadow-xs cursor-pointer shrink-0"
               >
                 <span>Upload &amp; Run Recognition</span>

@@ -102,7 +102,7 @@ interface AppContextType {
   addRow: (pageId: string) => void;
   deleteRow: (pageId: string, rowId: string) => void;
   toggleWorkerPaid: (workerId: string) => void;
-  addNewScannedUpload: (workerId: string, notebookLabel: string, rows?: RecognitionRow[]) => string;
+  addNewScannedUpload: (workerId: string, notebookLabel: string, rows?: RecognitionRow[], imageUrl?: string) => string;
 
   // Computations (all derived from single source of truth)
   runningTotal: number;
@@ -129,6 +129,7 @@ function deriveWorkerFromPages(
   rateTable: RateEntry[]
 ): Worker {
   const workerPages = pages.filter(p => p.workerId === profile.id);
+  let unpricedRows = 0;
   const totalPages = workerPages.length;
   const flaggedPagesCount = workerPages.filter(p => p.status === 'flagged').length;
   const approvedPagesCount = workerPages.filter(p => p.status === 'approved').length;
@@ -142,7 +143,11 @@ function deriveWorkerFromPages(
       const unit = String(row.fields['unit']?.value || 'pc');
       rawEntries.push({ unit, qty });
       const { amount } = calculateRowAmount(row, rateTable);
-      totalAmount += amount;
+      // 算不出来的行不计入合计,也不当成 0 —— 它要被人看见,
+      // 而不是默默让这个工人少拿钱(deriveWorkerFromPages 的调用方
+      // 会把 unpricedRows 显示出来)。
+      if (amount !== null) totalAmount += amount;
+      else unpricedRows += 1;
     });
   });
 
@@ -556,7 +561,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addNewScannedUpload = (
     workerId: string,
     notebookLabel: string,
-    customRows?: RecognitionRow[]
+    customRows?: RecognitionRow[],
+    scannedImageUrl?: string
   ): string => {
     const newPageId = `p_${Date.now().toString().slice(-4)}`;
     const profile = workerProfiles.find(w => w.id === workerId);
@@ -598,7 +604,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       workerId,
       workerName,
       notebookLabel: notebookLabel || `${workerName} - new scan`,
-      imageUrl: '/src/assets/images/notebook_page_workshop_1791250444593.jpg',
+      imageUrl: scannedImageUrl || '/src/assets/images/notebook_page_workshop_1791250444593.jpg',
       status: hasLow ? 'flagged' : 'approved',
       scannedAt: new Date().toISOString().replace('T', ' ').slice(0, 16),
       rows: defaultRows,

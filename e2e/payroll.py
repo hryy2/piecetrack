@@ -30,6 +30,18 @@ def rate_of(rec, schema):
     if "SIZE" in schema: return _rate(item, size=rec.get("SIZE",""))
     return _rate(item, unit=rec.get("UNIT",""))
 
+
+# 给人读的说明,定义在这一处。
+# 别处(adapter 翻英文)要用就 import,不要手打 —— 手打迟早对不上,
+# 而且对不上的时候不会报错,只会在界面上默默漏掉一句话。
+MSG = {
+    "void":      "整行划掉,作废",
+    "no_qty":    "数量读不出,转人工",
+    "seen_only": "工价表里有这个品类/规格,但没定价,转人工",
+    "no_rate":   "单价表里没有这个品类/规格,转人工",
+}
+def msg_mismatch(written, rate): return f"账上写 {written},表里是 {rate},对不上"
+
 def settle(records, schema):
     out, total, review = [], 0.0, 0
     guessed = set()        # 用到了还没经厂里确认的价 —— 要在汇总里说一声
@@ -42,11 +54,11 @@ def settle(records, schema):
         row["数量"] = q
         row["单价"] = rate
         if row["作废"]:
-            row["金额"] = 0.0; row["说明"] = "整行划掉,作废"
+            row["金额"] = 0.0; row["说明"] = MSG["void"]
         elif q is None:
-            row["金额"] = None; row["说明"] = "数量读不出,转人工"; row["需复核"].append("QTY")
+            row["金额"] = None; row["说明"] = MSG["no_qty"]; row["需复核"].append("QTY")
         elif rate is None:
-            row["金额"] = None; row["说明"] = ("工价表里有这个品类/规格,但没定价,转人工" if _seen_only(r.get("ITEM","") or r.get("_页品类",""), size=r.get("SIZE",""), unit=r.get("UNIT","")) else "单价表里没有这个品类/规格,转人工")
+            row["金额"] = None; row["说明"] = (MSG["seen_only"] if _seen_only(r.get("ITEM","") or r.get("_页品类",""), size=r.get("SIZE",""), unit=r.get("UNIT","")) else MSG["no_rate"])
             row["需复核"].append("ITEM" if "ITEM" in schema else "UNIT")
         else:
             row["金额"] = round(q*rate, 2); total += row["金额"]
@@ -57,7 +69,7 @@ def settle(records, schema):
             if w:
                 try:
                     if abs(float(w) - rate) > 1e-6:
-                        row["说明"] = f"账上写 {w},表里是 {rate},对不上"
+                        row["说明"] = msg_mismatch(w, rate)
                         row["需复核"].append("PRICE")
                 except ValueError: pass
         if row["需复核"] or row["金额"] is None: review += 1

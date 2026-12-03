@@ -61,11 +61,16 @@ export const WorkerPayoutView: React.FC = () => {
         rate: number;
         totalQty: number;
         totalAmount: number;
+        /** 这一组里有几行算不出钱 —— 显示出来,不要让它们消失在合计里 */
+        unpricedCount: number;
         entries: {
           date: string;
           colour?: string;
           qty: number;
-          amount: number;
+          /** null = 工价表给不出价,要人看 */
+          amount: number | null;
+          unpriced: boolean;
+          unpricedReason?: string;
           pageLabel: string;
           pageId: string;
         }[];
@@ -79,7 +84,8 @@ export const WorkerPayoutView: React.FC = () => {
         const dateVal = String(row.fields['date']?.value || '');
         const colourVal = String(row.fields['colour']?.value || '');
         const qtyVal = Number(row.fields['qty']?.value) || 0;
-        const { rate, amount } = calculateRowAmount(row, rateTable);
+        // 算不出钱的行照常列出来(必须让人看见),但不进求和,也不当成 0。
+        const { rate, amount, unpriced, reason } = calculateRowAmount(row, rateTable);
 
         const groupKey = `${itemVal.toLowerCase()}::${unitVal.toLowerCase()}`;
 
@@ -87,20 +93,24 @@ export const WorkerPayoutView: React.FC = () => {
           groups[groupKey] = {
             item: itemVal,
             unit: unitVal,
-            rate,
+            rate: rate ?? 0,
             totalQty: 0,
             totalAmount: 0,
+            unpricedCount: 0,
             entries: [],
           };
         }
 
         groups[groupKey].totalQty += qtyVal;
-        groups[groupKey].totalAmount += amount;
+        if (amount !== null) groups[groupKey].totalAmount += amount;
+        else groups[groupKey].unpricedCount += 1;
         groups[groupKey].entries.push({
           date: dateVal,
           colour: colourVal,
           qty: qtyVal,
           amount,
+          unpriced,
+          unpricedReason: reason,
           pageLabel: page.notebookLabel || page.pageId,
           pageId: page.pageId,
         });

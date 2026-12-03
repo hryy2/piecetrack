@@ -27,3 +27,6 @@ __pycache__/
 *.pyc
 .env
 node_modules/
+
+# 前端构建产物
+web/dist/
