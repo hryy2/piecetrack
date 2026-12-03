@@ -382,7 +382,7 @@ python pt/bin/train.py --task zh --epochs 60 --mild --out pt/runs/zh.pt
 ```
 
 The 6,174 crops are not committed — they are 56MB of small images that nobody reads in a browser. They
-are available from the `dataset-v1` release; unpack them to `pt/crops/`. The contact sheets in `qa/`
+are available from the `dataset-v2` release; unpack them to `pt/crops/`. The contact sheets in `qa/`
 show the whole dataset at a glance.
 
 ## Privacy and the workshop's data
