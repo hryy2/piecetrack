@@ -50,9 +50,16 @@ export const ScanView: React.FC = () => {
 
   const selectedWorker = activeWorkers.find(w => w.id === selectedWorkerId);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  /** 选中一张图 —— 文件框选的、拍的、拖进来的,都走这里。 */
+  const acceptFile = (file: File | undefined | null) => {
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setNotice({
+        kind: 'offline',
+        message: `${file.name} 不是图片。拍的账本页,JPEG / PNG / HEIC 都行。`,
+      });
+      return;
+    }
     setSelectedFile(file);
     setNotice(null);
     setSelectedFileName(file.name);
@@ -61,6 +68,59 @@ export const ScanView: React.FC = () => {
     }
     setPreviewUrl(URL.createObjectURL(file));
   };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    acceptFile(e.target.files?.[0]);
+  };
+
+  /**
+   * 拖进来的图。
+   *
+   * 框上一直写着「Drag a photo here」,可代码里**没有 onDrop** ——
+   * 于是浏览器按默认行为处理:直接把那张图当成一个网址打开,整个应用
+   * 被顶掉。界面答应的事,代码得做到。
+   *
+   * dragOver 也必须 preventDefault:不拦它,drop 根本不会触发。
+   */
+  const [dragging, setDragging] = useState(false);
+
+  const onDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!dragging) setDragging(true);
+  };
+
+  const onDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
+    acceptFile(e.dataTransfer.files?.[0]);
+  };
+
+  /**
+   * 「拍照」那个按钮原来是按**屏幕宽度**藏的(md:hidden),于是电脑上看不见,
+   * 横过来的手机和平板也会跟着看不见 —— 宽度不等于有没有相机。
+   * 改成问设备:pointer: coarse 就是手指操作的设备。
+   *
+   * 电脑上确实不给拍照键,这是故意的:capture 在桌面浏览器里不起作用,
+   * 点了只会弹出选文件框,挂个假按钮不如不挂。笔记本摄像头拍账本页
+   * 也过不了清晰度那一关(门槛 45,手机实拍在 380~3600)。
+   */
+  const [handheld, setHandheld] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const sync = () => setHandheld(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   /**
    * Send the photograph to the recognition service.
@@ -218,13 +278,21 @@ export const ScanView: React.FC = () => {
                     fileInputRef.current?.click();
                   }
                 }}
-                className="w-full border-2 border-dashed border-neutral-300 rounded-xl p-6 md:p-8 text-center hover:border-[var(--brand-600)] transition-colors cursor-pointer bg-neutral-50/50 flex flex-col items-center"
+                onDragOver={onDragOver}
+                onDragEnter={onDragOver}
+                onDragLeave={onDragLeave}
+                onDrop={onDrop}
+                className={`w-full border-2 border-dashed rounded-xl p-6 md:p-8 text-center transition-colors cursor-pointer flex flex-col items-center ${
+                  dragging
+                    ? 'border-[var(--brand-600)] bg-[var(--brand-50)]'
+                    : 'border-neutral-300 hover:border-[var(--brand-600)] bg-neutral-50/50'
+                }`}
               >
                 <div className="w-12 h-12 rounded-full bg-neutral-100 flex items-center justify-center mb-3 text-neutral-600">
                   <UploadCloud className="w-6 h-6" />
                 </div>
                 <div className="text-xs font-semibold text-neutral-800">
-                  Drag a photo here, or click to choose a file
+                  {dragging ? 'Drop it here' : 'Drag a photo here, or click to choose a file'}
                 </div>
                 <div className="text-[11px] text-neutral-400 mt-1">
                   JPEG, PNG or HEIC
@@ -253,8 +321,9 @@ export const ScanView: React.FC = () => {
                 )}
               </div>
 
-              {/* Mobile-only explicit side-by-side Take photo & Choose file buttons */}
-              <div className="grid grid-cols-2 gap-2.5 md:hidden">
+              {/* 手持设备才给拍照键 —— 见上面 handheld 那段注释 */}
+              {handheld && (
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => cameraInputRef.current?.click()}
@@ -272,6 +341,7 @@ export const ScanView: React.FC = () => {
                   <span>Choose file</span>
                 </button>
               </div>
+              )}
             </div>
 
             {/* Step 2: Assign to Active Worker */}
