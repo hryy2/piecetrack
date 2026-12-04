@@ -454,6 +454,9 @@ export const ReviewView: React.FC = () => {
                       <td className="py-3 px-3">
                         <EditableCell
                           value={row.fields['date']?.value}
+                          raw={row.fields['date']?.raw}
+                          derived={row.fields['date']?.source === 'page'}
+                          isEdited={row.fields['date']?.isEdited}
                           needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                           confidence={row.fields['date']?.confidence}
                           threshold={confidenceThreshold}
@@ -486,6 +489,9 @@ export const ReviewView: React.FC = () => {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <EditableCell
                             value={row.fields['item']?.value}
+                            raw={row.fields['item']?.raw}
+                            derived={row.fields['item']?.source === 'page'}
+                            isEdited={row.fields['item']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                             confidence={row.fields['item']?.confidence}
                             threshold={confidenceThreshold}
@@ -511,6 +517,9 @@ export const ReviewView: React.FC = () => {
 
                               <EditableCell
                                 value={row.fields['colour']?.value}
+                                raw={row.fields['colour']?.raw}
+                                derived={row.fields['colour']?.source === 'page'}
+                                isEdited={row.fields['colour']?.isEdited}
                                 needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
                                 confidence={row.fields['colour']?.confidence}
                                 threshold={confidenceThreshold}
@@ -552,6 +561,9 @@ export const ReviewView: React.FC = () => {
                         <div className="flex items-center justify-end gap-1">
                           <EditableCell
                             value={row.fields['qty']?.value}
+                            raw={row.fields['qty']?.raw}
+                            derived={row.fields['qty']?.source === 'page'}
+                            isEdited={row.fields['qty']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                             confidence={row.fields['qty']?.confidence}
                             threshold={confidenceThreshold}
@@ -578,6 +590,9 @@ export const ReviewView: React.FC = () => {
 
                           <EditableCell
                             value={row.fields['unit']?.value}
+                            raw={row.fields['unit']?.raw}
+                            derived={row.fields['unit']?.source === 'page'}
+                            isEdited={row.fields['unit']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                             confidence={row.fields['unit']?.confidence}
                             threshold={confidenceThreshold}
@@ -713,6 +728,9 @@ export const ReviewView: React.FC = () => {
                       )}
                       <EditableCell
                         value={row.fields['date']?.value}
+                        raw={row.fields['date']?.raw}
+                        derived={row.fields['date']?.source === 'page'}
+                        isEdited={row.fields['date']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                         confidence={row.fields['date']?.confidence}
                         threshold={confidenceThreshold}
@@ -752,6 +770,9 @@ export const ReviewView: React.FC = () => {
                     <div className="flex flex-wrap items-center gap-1.5 text-sm">
                       <EditableCell
                         value={row.fields['item']?.value}
+                        raw={row.fields['item']?.raw}
+                        derived={row.fields['item']?.source === 'page'}
+                        isEdited={row.fields['item']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                         confidence={row.fields['item']?.confidence}
                         threshold={confidenceThreshold}
@@ -775,6 +796,9 @@ export const ReviewView: React.FC = () => {
                           <span className="text-neutral-400">·</span>
                           <EditableCell
                             value={row.fields['colour']?.value}
+                            raw={row.fields['colour']?.raw}
+                            derived={row.fields['colour']?.source === 'page'}
+                            isEdited={row.fields['colour']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
                             confidence={row.fields['colour']?.confidence}
                             threshold={confidenceThreshold}
@@ -816,6 +840,9 @@ export const ReviewView: React.FC = () => {
                       <span className="text-neutral-500">Qty:</span>
                       <EditableCell
                         value={row.fields['qty']?.value}
+                        raw={row.fields['qty']?.raw}
+                        derived={row.fields['qty']?.source === 'page'}
+                        isEdited={row.fields['qty']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                         confidence={row.fields['qty']?.confidence}
                         threshold={confidenceThreshold}
@@ -841,6 +868,9 @@ export const ReviewView: React.FC = () => {
                       />
                       <EditableCell
                         value={row.fields['unit']?.value}
+                        raw={row.fields['unit']?.raw}
+                        derived={row.fields['unit']?.source === 'page'}
+                        isEdited={row.fields['unit']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                         confidence={row.fields['unit']?.confidence}
                         threshold={confidenceThreshold}
@@ -980,6 +1010,12 @@ interface EditableCellProps {
   threshold?: number;
   /** 服务端说这一格要人看。和置信度是或的关系,哪个说要就标出来。 */
   needsReview?: boolean;
+  /** 账本上原本写的那个词。给出来就显示它,译文退到底下小字。 */
+  raw?: string;
+  /** 这一格是整页推出来的,不是从照片上读出来的。 */
+  derived?: boolean;
+  /** 人已经改过这一格:以改后的为准,raw 是过时的。 */
+  isEdited?: boolean;
   extraTooltip?: string;
   type?: 'text' | 'number' | 'date';
   format?: 'date';
@@ -997,6 +1033,9 @@ const EditableCell: React.FC<EditableCellProps> = ({
   confidence,
   threshold,
   needsReview,
+  raw,
+  derived,
+  isEdited,
   extraTooltip,
   type = 'text',
   format,
@@ -1032,14 +1071,23 @@ const EditableCell: React.FC<EditableCellProps> = ({
     );
   }
 
-  let displayStr = String(value ?? '');
+  // 账上原本写的那个词当主显示 —— 这一屏是拿来跟纸对的。
+  // 人改过之后以改后的为准:raw 已经过时了。
+  const source = !isEdited && raw ? raw : String(value ?? '');
+  let displayStr = source;
   if (format === 'date' && displayStr) {
     displayStr = formatDate(displayStr, dateFormat as any);
   }
+  // 译文和原文不一样时,退到底下一行小字,给读不懂账本的人看。
+  const gloss =
+    !isEdited && raw && String(value ?? '') !== raw ? String(value) : '';
 
   const flaggedText = isLow ? `${displayStr}?` : displayStr;
   const confPct = Math.round((confidence || 0) * 100);
-  const tooltipText = isLow
+  // 整页推出来的格子不报置信度 —— 它没读过照片,报一个数就是在撒谎。
+  const tooltipText = derived
+    ? 'Taken from the rate card, not read from the page: this ledger records colour but not product, and only one product on the rate card is priced by unit.'
+    : isLow
     ? `Model confidence: ${confPct}%${extraTooltip ? ` · ${extraTooltip}` : ''}`
     : extraTooltip
     ? extraTooltip
@@ -1060,6 +1108,16 @@ const EditableCell: React.FC<EditableCellProps> = ({
       } ${className}`}
     >
       {flaggedText || <span className="text-neutral-400 italic">{placeholder}</span>}
+      {derived && (
+        <span className="ml-1 align-middle text-[9px] font-medium uppercase tracking-wide text-neutral-500 bg-neutral-100 border border-neutral-300 rounded px-1 py-px">
+          assumed
+        </span>
+      )}
+      {gloss && (
+        <span className="block text-[10px] leading-tight text-neutral-400 font-normal">
+          {gloss}
+        </span>
+      )}
     </span>
   );
 };
