@@ -247,7 +247,15 @@ def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
         vocab = readable(vocab, use)
         if allow is None: allow = _chars(vocab)
     if kind == "SIZE":
-        sp = size_spec((row or {}).get("ITEM", ""))
+        # 续行(月日品类都省掉、承上一行的那种)没有 ITEM,于是规格词表没法收窄,
+        # 退回全部规格 —— 「L」在那张大词表里被读成「1」、「S」读成「5」。
+        # 所以品类读不出来时,拿**上一行**的品类来选词表。
+        #
+        # 这和被否掉的「同上」填值是两回事:这里不往格子里填任何东西,
+        # 只是把候选从几十个收到三五个。承错了,格子吸不上、转人工;
+        # 不收窄,格子就悄悄变成一个**合法但错的**规格 —— 而改了规格就是改了工钱。
+        it = (row or {}).get("ITEM", "") or (row or {}).get("_上行ITEM", "")
+        sp = size_spec(it)
         if sp is None: return "", 1.0, 0        # 这个品类不写规格,空着才对
         use, allow, vocab = sp
         vocab = readable(vocab, use) or vocab
@@ -479,21 +487,34 @@ def page_lang(gray, clean, cols, rows, bxs, minh, schema, probe=4):
     版式判断帮不上忙 —— 区别在内容:写「狗罩」还是写「DOG」。
 
     办法和判版式同一个形状:两种词表各读几行,看哪一种读出来的更像一本账。
-    逐格比没有意义 —— 两种词表走的是**两个不同的模型**,置信度不能直接比。
-    所以只数「吸附成功、而且读得干净」的格子有几个,这个跨模型是可比的。
 
-    平手就退回中文:中文账是现有的全部真数据,英文账还一张没有,
-    拿不准的时候站在有数据的那一边。
+    数的是「**落在工价表里的品类**」有几格。两种词表读完都归一到中文品类
+    (英文那边读出 MAT 立刻换成「防潮垫」),所以这个计数两边同义,可比。
+
+    不能拿置信度去比:两种词表走的是**两个不同的模型**,分数不同源。
+    第一版就是栽在这儿 —— 定了条「≥0.90 才算数」的线,结果两边都够不着,
+    0 比 0 打平退回中文,于是第一张英文页上的 MAT 被中文词表吸成了「狗罩」。
+    实测那页英文读到 0.35~0.56、中文 0.23~0.38:**英文明明每行都更高**,
+    却因为一条绝对门槛全被判成不算数。门槛要卡在「读没读出东西」上,
+    不是卡在「读得够不够漂亮」上。
+
+    平手退回中文:中文账是现有的全部真数据,拿不准就站在有数据的那一边。
     """
     if "ITEM" not in schema: return "zh"
     ci = schema.index("ITEM")
     ca, cb = cols[ci]
-    hit = {"zh": 0, "en": 0}
+    hit, conf = {"zh": 0, "en": 0}, {"zh": [], "en": []}
     for (ra, rb, _n) in rows[:probe]:
         for lang in ("zh", "en"):
             t, c, _k = read_cell(gray, clean, (ca, ra, cb, rb), "ITEM", bxs, minh, None, lang)
-            if t and c >= 0.90: hit[lang] += 1
-    return "en" if hit["en"] > hit["zh"] else "zh"
+            if t in ITEMS:                 # 吸附成了一个真品类
+                hit[lang] += 1; conf[lang].append(c)
+    if hit["en"] != hit["zh"]:
+        return "en" if hit["en"] > hit["zh"] else "zh"
+    # 格数一样多,才退而比分数 —— 同样是「读成了合法品类」,谁更有把握
+    mz = sum(conf["zh"]) / len(conf["zh"]) if conf["zh"] else 0.0
+    me = sum(conf["en"]) / len(conf["en"]) if conf["en"] else 0.0
+    return "en" if me > mz else "zh"
 
 
 def parse_page(path, schema, img=None):
@@ -536,12 +557,16 @@ def parse_page(path, schema, img=None):
 
     lang = page_lang(gray, clean, cols, rows, bxs, MINH, schema)
     out = []
+    prev_item = ""
     for (ra, rb, _n) in rows:
         rec, low, conf = {}, [], {}
+        rec["_上行ITEM"] = prev_item     # 只给 size_spec 收窄词表用,不进结果
         for name,(ca,cb) in zip(schema, cols):
             t, c, n = read_cell(gray, clean, (ca,ra,cb,rb), name, bxs, MINH, rec, lang)
             rec[name] = t; conf[name] = c
             if t and c < 0.90: low.append(name)
+        if rec.get("ITEM"): prev_item = rec["ITEM"]
+        rec.pop("_上行ITEM", None)
         rec["_置信度"] = conf
         rec["_需复核"] = low
         rec["_y"] = (ra, rb)
