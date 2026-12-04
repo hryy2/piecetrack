@@ -1,12 +1,15 @@
 import React from 'react';
-import { AlertTriangle, Camera, HelpCircle, WifiOff } from 'lucide-react';
+import { AlertTriangle, Camera, FileQuestion, HelpCircle, WifiOff } from 'lucide-react';
 import type { ScanResult } from '../api/client';
 
 /**
  * What to show when the service did not return a page.
  *
- * Three of the four scan outcomes are not failures of the software — they are the software
- * declining to produce numbers it cannot stand behind. The interface has to make that
+ * Four of the five scan outcomes are not failures of the software — they are the software
+ * declining to produce numbers it cannot stand behind. Two of them are refusals for
+ * different reasons, and they get different words: "which ledger is this?" is answerable,
+ * "this is not one of the sheets" is not, and telling someone holding an old notebook to
+ * pick a column count wastes their time. The interface has to make that
  * distinction visible, because a blurry photograph read confidently is the failure mode
  * that actually costs someone money.
  */
@@ -56,6 +59,24 @@ export const ScanStatusNotice: React.FC<Props> = ({ notice, onPickSchema, onDism
           Sharpness {r.photo.清晰度} · brightness {r.photo.纸面亮度}. Rotation and compression do not
           matter much; focus and light do.
         </p>
+      </Shell>
+    );
+  }
+
+  if (r.status === 'not_a_sheet') {
+    return (
+      <Shell tone="warn" icon={<FileQuestion className="w-4 h-4" />} title="This does not look like a PieceTrack sheet"
+             onDismiss={onDismiss}>
+        <p>
+          The first row does not read as either ledger's column names, so the page is probably
+          not one of the printed sheets.
+        </p>
+        <p className="mt-1.5 text-neutral-500">
+          An old free-form notebook has to be copied onto a sheet before it can be read — the
+          recognition works off the printed columns. If this <em>is</em> a sheet, the photo may
+          be cutting off the header row: include the whole table, top edge and all.
+        </p>
+        <p className="mt-1.5 text-[11px] text-neutral-400 font-mono">{r.message}</p>
       </Shell>
     );
   }

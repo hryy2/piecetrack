@@ -56,6 +56,14 @@ export type ScanResult =
   | { status: 'retake'; photo: PhotoQuality; message: string }
   /** Two ledger formats exist and the service will not guess which this is. */
   | { status: 'ask_schema'; photo: PhotoQuality; message: string; options: Record<string, string[]> }
+  /**
+   * The first row does not read as either ledger's column names, so this is
+   * probably not one of the printed sheets at all - an old free-form notebook,
+   * or something else photographed by mistake. Asking which ledger it is would
+   * be the wrong question: whichever the person picked, the page still would
+   * not read.
+   */
+  | { status: 'not_a_sheet'; photo: PhotoQuality; message: string }
   /** Layout recognised, table could not be cut. */
   | { status: 'failed'; photo: PhotoQuality; layout?: string; message: string }
   | {

@@ -82,7 +82,7 @@ async def read(file: UploadFile = File(...), schema: str | None = None):
         cols = [c.strip().upper() for c in schema.split(",")]
         sch, how = (cols, "调用方指定") if len(cols) in P.SCHEMAS else (None, "指定的列数不认识")
     else:
-        sch, how = P.detect_schema(None, img=img)
+        sch, how, hsc = P.detect_schema(None, img=img)
     if sch is None:
         return {"状态": "ask_schema", "照片": q, "说明": how,
                 "可选": {str(n): v for n, v in P.SCHEMAS.items()}}
@@ -155,8 +155,13 @@ async def scan(file: UploadFile = File(...), workerId: str = "w_unknown",
         n = 6 if str(schema).startswith("6") else 5
         sch, how = P.SCHEMAS[n], "调用方指定"
     else:
-        sch, how = P.detect_schema(None, img=img)
+        sch, how, hsc = P.detect_schema(None, img=img)
     if sch is None:
+        # 两种拒法,给的话不一样。
+        # 「这不是模板纸」-> 别让人选版式:他拿着的是旧账本,选哪个都读不出来,
+        # 该做的是先抄到模板纸上。「拿不准是哪本」-> 这个他答得上来。
+        if hsc < P.HEADER_SHEET:
+            return {"status": "not_a_sheet", "photo": q, "message": how}
         return {"status": "ask_schema", "photo": q, "message": how,
                 "options": {str(k): v for k, v in P.SCHEMAS.items()}}
 

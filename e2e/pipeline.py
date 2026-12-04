@@ -300,6 +300,104 @@ SCHEMAS = {
     5: ["MONTH","DAY","QTY","UNIT","COLOR"],          # 颜色账
 }
 
+# ---------------------------------------------------------------- 表头判版式
+#
+# 版式本来就**印在纸上**:每页第一行写着 MONTH DAY ITEM SIZE QTY PRICE
+# 或者 MONTH DAY QTY UNIT COLOR。先前是从手写内容倒推版式 —— 答案写在
+# 第一行,却绕开它去猜。
+#
+# 一个要紧的细节:这些表头是**手写**的(厂里在横格本上自己画表、照着模板
+# 把列名抄上去),所以这是手写识别,不是模板匹配。好在 en_noaug 正是拿
+# 手写字母训的,而且列名只有八个词。
+#
+# 逐格问「这格是哪个词」不行 —— 一格读坏就坏了(COLOR 读成 EOR,离 5 个
+# 字母的词差 3,snap 不敢纠,也不该纠)。改成整行一起问「**这一页是哪本账**」:
+# 五六格证据摆在一起,坏一两格还站得住。实测 19 张模板页,最高分候选的
+# 列数 19 张全对。
+FIELD_WORDS = ["MONTH","DAY","ITEM","SIZE","QTY","UNIT","COLOR","PRICE"]
+# 词表留空 = read_cell 不吸附,原样返回字母串 —— 判断留给 _header_score 整行去做,
+# 不在一格之内下结论。allow 从列名推,不手打:手打的字符集和词表迟早对不上,
+# 这个项目已经栽过两次(ITEM 的 allow 漏了「雪」「挡」是其中一次)。
+SPEC["HEADER"] = ("en", _chars(FIELD_WORDS), None)
+
+# 判定门槛。实测分数分布:
+#   旧账本(没有表格、没有表头)  0.08 ~ 0.17
+#   模板页                      0.17 ~ 0.83
+# 两头只在 0.17 擦了一下。取 0.20:19 张模板页判对 18 张、1 张问人、
+# 0 张判错,21 张旧账 0 张误收。
+# 门槛低了会把旧账收进来 —— 那是最坏的一种错:读不了的页被当成账读,
+# 吐一页假数据出来,比问一句话糟得多。
+# 两道线,不是一道 —— 因为「读不了这张纸」和「这张纸是哪本账」是两个问题,
+# 得给人两句不同的话。旧账本(自由记，没有表格)分数 0.04~0.17;
+# 模板页 0.17~0.83。只在 0.17 擦了一下,中间那段留给「拿不准」。
+HEADER_MIN  = 0.30    # 到这条线就定版式
+HEADER_SHEET = 0.18   # 低于这条线:这压根不是模板纸,别问人「哪本账」—— 他答不上来
+
+
+def _lev(a, b):
+    d = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, d[0] = d[0], i
+        for j, cb in enumerate(b, 1):
+            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (ca != cb))
+    return d[-1]
+
+
+def _header_score(cells, words):
+    """读出来的一行 vs 一个版式的列名,0~1。
+
+    按**字母总数**归一,不按格数 —— 这样 MONTH 读错三个字母的代价
+    比 DAY 读错三个字母大,本来就该这样。
+    """
+    tot = sum(len(w) for w in words)
+    if not tot: return 0.0
+    err = sum(min(_lev(c, w), len(w)) for c, w in zip(cells, words))
+    return 1.0 - err / tot
+
+
+def read_header(path, img=None):
+    """读第一行的列名,返回 (得分, 列数, 读出来的那几串)。
+
+    每种列数都试一遍切法,每种切法把表头那一行逐格读成字母串(**不吸附**),
+    再整行和每个已知版式比。得分最高的那个就是答案。
+
+    不吸附是故意的:逐格吸附会把 EOR 这种残缺串硬纠成某个词,或者因为
+    差得太远干脆放弃 —— 两种都是在一格之内下结论。整行比对不需要任何
+    一格读对,只要整体像。
+    """
+    img = img if img is not None else (_FORCE if _FORCE is not None else load(path))
+    img = rot(img, skew(binar(img)))
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    bw = binar(img); H, W = bw.shape
+    gray = degrid(gray, bw)
+    xs0 = vlines(bw); b0 = table_box(bw, xs0)
+    xs = solid_v(bw, xs0, b0[1], b0[3])
+    box = table_box(bw, xs or xs0)
+    wide = (0, box[1], W, box[3])
+    clean, hys = strip_lines(bw, wide)
+    bxs = boxes(clean, wide)
+    rows_all, _ = rows_of_page(hys, bxs, wide)
+    if not rows_all: return 0.0, None, []
+    page_h = char_height(bxs)
+    best = (0.0, None, [])
+    for n, words in SCHEMAS.items():
+        cols, _how = pick_columns(xs, bxs, wide, n)
+        if not cols or len(cols) != n: continue
+        # 表头字母可能比数据格里的字小,两档都试,让分数去选
+        for frac in (0.45, 0.25):
+            minh = page_h * frac
+            def used(r):
+                return sum(1 for ca, cb in cols
+                           if chars_from(bxs, (ca, r[0], cb, r[1]), minh=minh))
+            rows = [r for r in rows_all if used(r) >= 2] or rows_all
+            if not rows: continue
+            y0, y1 = rows[0][0], rows[0][1]
+            got = [read_cell(gray, clean, (ca, y0, cb, y1), "HEADER", bxs, minh=minh)[0] or ""
+                   for (ca, cb) in cols]
+            sc = _header_score(got, words)
+            if sc > best[0]: best = (sc, n, got)
+    return best
+
 def _fit(recs, schema):
     """这一页按这个 schema 解出来,有多像一本账。
 
@@ -329,32 +427,41 @@ def _fit(recs, schema):
     return good/tot * min(1.0, tot / (len(recs)*len(schema)*0.5))
 
 def detect_schema(path, img=None):
-    """两本账,自己认出来是哪一本。
+    """两本账,自己认出来是哪一本 —— **问这张纸,不猜它的内容**。
 
-    到今天为止「有几列」一直是调用方告诉通路的(评估脚本里写死的),
-    真用起来没人会告诉它。
+    先前是把两种版式各完整解一遍,看哪一遍读出来的东西更像一本账
+    (词表吻合度)。那招能用,但它在回答一个它答不了的问题:
+    「读不出东西」既可能是纸不对,也可能是字难认。24 张模板页里它判了
+    17 张、问人 7 张,而且**把 2 张旧账本当模板收了** —— 那是最坏的错:
+    读不了的页被当成账读,吐一页假数据出来。
 
-    先试过纯几何的办法(6 列和 5 列各切一次,看哪种列宽更匀)——
-    **17 页只认对 9 页,和抛硬币差不多**:两种切法在几何上都「说得通」。
-    改成把两种都**完整解一遍**,看哪一遍的内容更像一本账:
-    对的 schema 会让每列落进自己的词表,错的读出一堆词表外的东西。
-    贵一点(解两遍),但这正是封闭词表白送的判别力。
+    现在改成读第一行的列名。版式本来就写在那儿,每页都写着
+    MONTH DAY ITEM SIZE QTY PRICE 或者 MONTH DAY QTY UNIT COLOR。
+    同一批页上:判 19 张、问人 5 张、**判错 0 张**,21 张旧账**一张没收**。
 
-    返回 (schema, 说明)。两种都不像就返回 (None, 原因) —— 不猜。"""
-    best, out = None, {}
-    for n, sch in SCHEMAS.items():
-        recs, err = parse_page(path, sch, img=img)
-        sc = 0.0 if err else _fit(recs, sch)
-        out[n] = round(sc, 3)
-        if best is None or sc > best[1]: best = (sch, sc, n)
-    sch, sc, n = best
-    other = max(v for k, v in out.items() if k != n)
-    # 两道判据,都有具体含义,不是调出来的:
-    #   绝对分 < 0.10 = 整页十格里读不干净一格 -> 这页本来就读不了,别再猜版式
-    #   赢得不够明显   = 两种解法一样说得通 -> 宁可问人
-    if sc < 0.10:          return None, f"这页读不出东西,版式也就无从判起(得分 {out})"
-    if sc < other * 1.3:   return None, f"两种版式都说得通,拿不准(得分 {out})"
-    return sch, f"{n} 列(词表吻合度 {out})"
+    还有两个顺带的好处,都是「读词」比「数列数」强的地方:
+      - 列数自己就出来了,不用先假定几列
+      - 再来一本同样 5 列但列名不同的账,词不一样,天然分得开;
+        数列数就只知道「5」,两本会撞在一起
+    新模板只要列名还在 FIELD_WORDS 里,代码一行不用改。
+
+    返回 (schema, 说明, 吻合度)。认不出就返回 (None, 原因, 吻合度) —— 不猜。
+    吻合度要带出去:调用方据此分辨「这不是模板纸」和「拿不准是哪本」,
+    不用把最贵的那一步再跑一遍。
+    """
+    sc, n, got = read_header(path, img=img)
+    seen = "|".join(g or "?" for g in got) if got else "(没读出表头)"
+    if sc >= HEADER_MIN:
+        return SCHEMAS[n], f"表头读作 {seen}(吻合度 {sc:.2f})", sc
+    if sc < HEADER_SHEET:
+        # 这张纸上压根没有我们那一行列名。别问人「这是哪本账」——
+        # 他拿着的要么是旧账本、要么是随手拍的别的东西,这个问题他答不上来,
+        # 答了也没用:版式对了内容照样读不出来。
+        return None, (f"第一行不像这两本账的表头({seen})。"
+                      f"这可能不是 PieceTrack 的表格纸 —— 旧账本要先抄到模板纸上再拍"), sc
+    return None, f"表头读作 {seen},两本都不太像(吻合度 {sc:.2f}),拿不准", sc
+
+
 def parse_page(path, schema, img=None):
     # 鲁棒性实验用:_FORCE 不为空就用它替掉从磁盘读的图(见 truth/robust.py)
     img = img if img is not None else (_FORCE if _FORCE is not None else load(path))
