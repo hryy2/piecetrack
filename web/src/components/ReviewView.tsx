@@ -110,6 +110,34 @@ export const ReviewView: React.FC = () => {
     row => String(row.fields['colour']?.value ?? '').trim() !== ''
   );
 
+  /**
+   * 整本账是同一样东西的时候,品类属于这一页,不属于每一行。
+   *
+   * 颜色账上不写品类(本子封面上写了,行里省掉),服务端从工价表反推一个
+   * 出来,每一行都带着它。照着每行显示,等于把**同一个假设说十三遍** ——
+   * 十三个 ASSUMED 的标摞在一列里,行还被撑高一截。
+   *
+   * 所以:整页的品类格全是推出来的、而且推的是同一样东西,就提到页眉上
+   * 说一次,行里那一列不要了。和上面空颜色列那条是同一个路子 ——
+   * **账本没按行记的东西,界面就别按行摆。**
+   */
+  const assumedItem = (() => {
+    const rows = activePage.rows;
+    if (!rows.length) return null;
+    const first = rows[0].fields['item'];
+    if (first?.source !== 'page') return null;
+    const label = String(first.raw ?? first.value ?? '').trim();
+    if (!label) return null;
+    const same = rows.every(
+      r =>
+        r.fields['item']?.source === 'page' &&
+        String(r.fields['item']?.raw ?? r.fields['item']?.value ?? '').trim() === label
+    );
+    if (!same) return null;
+    const gloss = String(first.value ?? '').trim();
+    return { label, gloss: gloss && gloss !== label ? gloss : '' };
+  })();
+
   // Navigation between pages
   const currentIndex = pages.findIndex(p => p.pageId === selectedPageId);
   const prevPage = currentIndex > 0 ? pages[currentIndex - 1] : null;
@@ -340,6 +368,22 @@ export const ReviewView: React.FC = () => {
                 <span className="font-semibold text-neutral-800">
                   Parsed records ({activePage.rows.length} rows)
                 </span>
+                {/* 整本账是同一样东西:在这儿说一次,别在十三行里各说一遍。
+                    并且说清楚它不是读出来的 —— 页上没写这几个字。 */}
+                {assumedItem && (
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[11px] text-neutral-600 bg-neutral-100 border border-neutral-300 rounded px-2 py-0.5"
+                    title="This ledger records colour but not product. Taken from the rate card, not read from the page: of the products priced by unit rather than size, there is exactly one."
+                  >
+                    <span className="font-semibold text-neutral-800">{assumedItem.label}</span>
+                    {assumedItem.gloss && (
+                      <span className="text-neutral-500">{assumedItem.gloss}</span>
+                    )}
+                    <span className="text-[9px] font-medium uppercase tracking-wide text-neutral-500">
+                      assumed
+                    </span>
+                  </span>
+                )}
                 <span className="text-neutral-400 hidden sm:inline">·</span>
                 <span className="text-[11px] text-neutral-500 hidden sm:inline">
                   Click any cell to edit inline
@@ -407,7 +451,7 @@ export const ReviewView: React.FC = () => {
                 <tr className="bg-neutral-50/90 text-[11px] text-neutral-500 font-medium">
                   <th className="py-2 px-3 font-semibold text-neutral-700 w-24">Date</th>
                   <th className="py-2 px-3 font-semibold text-neutral-700">
-                    {pageHasColour ? 'Item · colour' : 'Item'}
+                    {assumedItem ? 'Colour' : pageHasColour ? 'Item · colour' : 'Item'}
                   </th>
                   <th className="py-2 px-3 font-semibold text-neutral-700 text-right w-16">Qty</th>
                   <th className="py-2 px-3 font-semibold text-neutral-700 text-right w-20">Rate</th>
@@ -487,6 +531,8 @@ export const ReviewView: React.FC = () => {
                           </div>
                         )}
                         <div className="flex items-center gap-1.5 flex-wrap">
+                          {/* 整页同一个品类且是推出来的 -> 已在页眉说过一次,行里不再重复 */}
+                          {!assumedItem && (
                           <EditableCell
                             value={row.fields['item']?.value}
                             raw={row.fields['item']?.raw}
@@ -510,10 +556,13 @@ export const ReviewView: React.FC = () => {
                             onCancel={() => setActiveEditingCell(null)}
                             className="font-medium"
                           />
+                          )}
 
                           {pageHasColour && (
                             <>
-                              <span className="text-neutral-400 font-normal">·</span>
+                              {!assumedItem && (
+                                <span className="text-neutral-400 font-normal">·</span>
+                              )}
 
                               <EditableCell
                                 value={row.fields['colour']?.value}
@@ -768,6 +817,8 @@ export const ReviewView: React.FC = () => {
                   {/* Recognised fields: Item · Colour & Qty Unit / Rate / Amount */}
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                      {/* 同上:整页一个品类就不在每张卡片上重复 */}
+                      {!assumedItem && (
                       <EditableCell
                         value={row.fields['item']?.value}
                         raw={row.fields['item']?.raw}
@@ -791,9 +842,10 @@ export const ReviewView: React.FC = () => {
                         onCancel={() => setActiveEditingCell(null)}
                         className="font-semibold"
                       />
+                      )}
                       {pageHasColour && (
                         <>
-                          <span className="text-neutral-400">·</span>
+                          {!assumedItem && <span className="text-neutral-400">·</span>}
                           <EditableCell
                             value={row.fields['colour']?.value}
                             raw={row.fields['colour']?.raw}
