@@ -44,7 +44,7 @@ HIST      = set()      # 历史单价:只进 PRICE 词表,不参与算钱
 
 def load(path=PATH):
     RATE.clear(); RATE_UNIT.clear(); STATUS.clear()
-    SEEN_ONLY.clear(); HIST.clear()
+    SEEN_ONLY.clear(); HIST.clear(); CODE_OF.clear()
     with open(path, encoding="utf-8") as f:
         for row in csv.reader(f):
             if not row or not row[0].strip() or row[0].lstrip().startswith("#"): continue
@@ -55,6 +55,8 @@ def load(path=PATH):
             raw = row[2].strip() if len(row) > 2 else ""
             st  = row[3].strip() if len(row) > 3 else "guess"
             kind = row[4].strip() if len(row) > 4 and row[4].strip() else "规格"
+            code = row[5].strip().upper() if len(row) > 5 and row[5].strip() else ""
+            if code: CODE_OF[item] = code
             STATUS[(item, key)] = st
             if raw == "":
                 # 认得,但工价表里没有 -> 进词表,不进价表。
@@ -67,10 +69,35 @@ def load(path=PATH):
 
 def _fmt(p): return f"{p:g}"
 
+# ---------------------------------------------------------------- 英文账本的品类码
+#
+# 英文账上品类不写汉字,写短的大写码(MAT / SNOW / DOG)。这个对照**必须跟着
+# 工价表走**,不能写死在代码里 —— 今天已经抓到三次「手工维护的词表和工价表
+# 各走各的」:ITEM 的 allow 漏了「雪」「挡」、颜色下拉框里有账本上没有的颜色、
+# 英文模板上印着工价表里根本没有的 COVER / CUSTOM。
+#
+# 所以码放在 CSV 的第 6 列(`码`)。表里写了就用表里的;没写就退到下面这份
+# 兜底,好让旧的 rates.csv 不改也能跑。
+_CODE_FALLBACK = {"防潮垫": "MAT", "雪挡": "SNOW", "狗罩": "DOG", "保温桶": "BUCKET"}
+# 毛垫故意没有码:它只出现在颜色账里,那本账整本一个品类,品类不写在行里。
+
+CODE_OF = {}           # 品类 -> 码(CSV 第 6 列,或兜底)
+ITEM_OF_CODE = {}      # 码 -> 品类
+CODES = []             # 英文账 ITEM 列的词表
+
 ITEMS, SIZE_OF, UNIT_OF, ALL_SIZES, PRICES, PRICE_KEY, UNITS = [], {}, {}, [], [], {}, []
+
+def codeless():
+    """有工价、却没有英文码的品类 —— 英文账上写不出来,也就读不出来。
+
+    不报错,只是说清楚:少一个码,英文账就少一个能记的品类,
+    而不是把它悄悄吸附成别的品类。"""
+    return [i for i in ITEMS if i not in CODE_OF and i in SIZE_OF]
+
 
 def _derive():
     global ITEMS, SIZE_OF, UNIT_OF, ALL_SIZES, PRICES, PRICE_KEY, UNITS
+    global ITEM_OF_CODE, CODES
     # 词表 = 有工价的 + 见过但没工价的。两者都要认得出来。
     sz = {(i, k) for i, k in RATE} | {(i, k) for i, k, d in SEEN_ONLY if d == "规格"}
     un = {(i, k) for i, k in RATE_UNIT} | {(i, k) for i, k, d in SEEN_ONLY if d == "单位"}
@@ -83,6 +110,13 @@ def _derive():
     for i in UNIT_OF: UNIT_OF[i] = sorted(set(UNIT_OF[i]))
     ALL_SIZES = sorted({k for _, k in sz if k})
     UNITS = sorted({k for _, k in un if k})
+    # 英文账的品类词表。CSV 第 6 列没写的,退到 _CODE_FALLBACK;
+    # 两边都没有的品类,英文账上就记不了(codeless() 会把它们列出来)。
+    for i in ITEMS:
+        if i not in CODE_OF and i in _CODE_FALLBACK:
+            CODE_OF[i] = _CODE_FALLBACK[i]
+    ITEM_OF_CODE = {c: i for i, c in CODE_OF.items() if i in ITEMS}
+    CODES = sorted(ITEM_OF_CODE)
     # 6 列那本才写单价,所以词表只来自 RATE。
     # (把按单位计价的 1.0 / 0.8 混进来是错的:多出来的「1」是个一位数条目,
     #  什么都往它身上吸 —— 3 读成 1、2 读成 1。词表不是越全越好,是越贴越好。)

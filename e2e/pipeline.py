@@ -13,7 +13,8 @@ from grid import load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
 from cells import boxes, columns, columns_by_gaps, chars_in, chars_from, rows_of_page, pick_columns
 from recognise import Model, prep, snap
 
-from rates import RATE, ITEMS, SIZE_OF, UNIT_OF, ALL_SIZES, PRICES, PRICE_KEY, UNITS, rate_of, unit_priced_items   # 工价表 = 唯一事实来源
+from rates import (RATE, ITEMS, SIZE_OF, UNIT_OF, ALL_SIZES, PRICES, PRICE_KEY, UNITS,
+                   CODES, ITEM_OF_CODE, rate_of, unit_priced_items)   # 工价表 = 唯一事实来源
 
 DIGITS = "0123456789"
 # 教训 22:这张颜色表是我手打的,只有十个 —— 可账上还写「米色」(9 次)和
@@ -232,12 +233,16 @@ def force_split(clean, cell, n, minh):
         out.append((x0+lo+e[i]+int(nz[0]), y0+ty, x0+lo+e[i]+int(nz[-1])+1, y0+by))
     return out
 
-def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None):
+def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
     """一个格子读成一串字符 + 最低置信度。
 
     row 是这一行已经读出来的部分 —— SIZE 要用它拿到 ITEM 来选词表。
     列的顺序(ITEM 在 SIZE 前面)是格式定死的,所以这个依赖是成立的。"""
     use, allow, vocab = SPEC[kind]
+    if kind == "ITEM" and lang == "en":
+        # 英文账上品类写成大写短码(MAT / SNOW / DOG / BUCKET),
+        # 词表从工价表的「码」列来,和中文品类是同一批东西的两种写法。
+        use, allow, vocab = "en", _chars(CODES), CODES
     if vocab is not None:
         vocab = readable(vocab, use)
         if allow is None: allow = _chars(vocab)
@@ -290,6 +295,11 @@ def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None):
             conf *= min(1.0, float(((sub > 0) & seen).sum()) / ink)
     if vocab:
         text, d = snap(text, vocab)
+        if kind == "ITEM" and lang == "en":
+            # 码换回中文品类。**只在这一处换**,再往下所有东西 ——
+            # SIZE 按 ITEM 选词表、查工价、算工钱、存档 —— 都只认中文品类。
+            # 英文账于是只是「同一本账的另一种写法」,不是另一条通路。
+            text = ITEM_OF_CODE.get(text, text)
         if kind == "PRICE" and d != 99: text = PRICE_KEY.get(text, text)   # 纠正过的也要查回去
         if kind == "COLOR" and len(text) == 1: text += "色"   # 统一成两字形式再往下走
         if d: conf = min(conf, 0.5)      # 纠正过的,置信度压下来让人复核
@@ -462,6 +472,30 @@ def detect_schema(path, img=None):
     return None, f"表头读作 {seen},两本都不太像(吻合度 {sc:.2f}),拿不准", sc
 
 
+def page_lang(gray, clean, cols, rows, bxs, minh, schema, probe=4):
+    """这一页的品类列是中文还是英文码。
+
+    两本账的**表头一模一样**(都是 MONTH DAY ITEM SIZE QTY PRICE),所以
+    版式判断帮不上忙 —— 区别在内容:写「狗罩」还是写「DOG」。
+
+    办法和判版式同一个形状:两种词表各读几行,看哪一种读出来的更像一本账。
+    逐格比没有意义 —— 两种词表走的是**两个不同的模型**,置信度不能直接比。
+    所以只数「吸附成功、而且读得干净」的格子有几个,这个跨模型是可比的。
+
+    平手就退回中文:中文账是现有的全部真数据,英文账还一张没有,
+    拿不准的时候站在有数据的那一边。
+    """
+    if "ITEM" not in schema: return "zh"
+    ci = schema.index("ITEM")
+    ca, cb = cols[ci]
+    hit = {"zh": 0, "en": 0}
+    for (ra, rb, _n) in rows[:probe]:
+        for lang in ("zh", "en"):
+            t, c, _k = read_cell(gray, clean, (ca, ra, cb, rb), "ITEM", bxs, minh, None, lang)
+            if t and c >= 0.90: hit[lang] += 1
+    return "en" if hit["en"] > hit["zh"] else "zh"
+
+
 def parse_page(path, schema, img=None):
     # 鲁棒性实验用:_FORCE 不为空就用它替掉从磁盘读的图(见 truth/robust.py)
     img = img if img is not None else (_FORCE if _FORCE is not None else load(path))
@@ -500,11 +534,12 @@ def parse_page(path, schema, img=None):
         med = float(np.median(cnt[1:]))
         if med > 0 and cnt[0] >= med*1.6: rows = rows[1:]
 
+    lang = page_lang(gray, clean, cols, rows, bxs, MINH, schema)
     out = []
     for (ra, rb, _n) in rows:
         rec, low, conf = {}, [], {}
         for name,(ca,cb) in zip(schema, cols):
-            t, c, n = read_cell(gray, clean, (ca,ra,cb,rb), name, bxs, MINH, rec)
+            t, c, n = read_cell(gray, clean, (ca,ra,cb,rb), name, bxs, MINH, rec, lang)
             rec[name] = t; conf[name] = c
             if t and c < 0.90: low.append(name)
         rec["_置信度"] = conf
