@@ -135,6 +135,60 @@ def hrules(sub, W, H, K=8, cover=0.6):
                 out.append(int(round(float(np.mean(chain)))))
     return hl, sorted(out)
 
+def vcols(bw, y0, y1, K=6, cover=0.6, min_frac=0.22):
+    """分段找竖线的 x 位置。
+
+    教训 17 当初只学在横线上:「照片里的纸是弯的」。竖线一样弯,而且弯得
+    一样多 —— 实测手画的竖线在整个表格高度上横向漂 14~28px,和当初量到的
+    横线 20~29px 同一个量级。可 vlines 是在**整幅高度**上做列投影:线一漂,
+    墨就摊在二十多列上,峰被抹平,这条线就「不存在」。
+
+    代价不是报错,是**悄悄变差**:列找不够就退回按空白切,切歪了,
+    「80×190」读成「8×9」、六列的页被判成五列。有退路顶着,所以一直没人发现 ——
+    24 张模板页里 46% 走的是空白兜底,尽管纸上明明画着线。
+
+    (先试过把 hrules 直接转置过来用,更差:3 条对 5 条。它内部那几道
+     覆盖率阈值是按横线的几何定的,转过去不成立。所以这里只借它的**办法** ——
+     分段、各段内找、再串成一条 —— 不借它的实现。)
+
+    一段高度之内线是直的,所以在每一段里各做一次列投影找峰,
+    再把相邻段里靠得近的峰串起来;串过大部分段的才算一条表格线。
+    """
+    H = y1 - y0
+    if H < 60: return []
+    sh = max(30, H // K)
+    cand = []
+    for s_i in range(K):
+        a = y0 + s_i*sh
+        b = y0 + ((s_i+1)*sh if s_i < K-1 else H)
+        band = bw[a:b]
+        if band.size == 0: cand.append([]); continue
+        cand.append(vlines(band, min_frac))
+    tol = max(10, int(bw.shape[1]*0.02))
+    used = [[False]*len(c) for c in cand]
+    out = []
+    for s_i in range(K):
+        for i, x in enumerate(cand[s_i]):
+            if used[s_i][i]: continue
+            chain = [x]; used[s_i][i] = True; cur = x
+            for t in range(s_i+1, K):
+                best, bj = None, None
+                for j, x2 in enumerate(cand[t]):
+                    if used[t][j]: continue
+                    if abs(x2-cur) <= tol and (best is None or abs(x2-cur) < abs(best-cur)):
+                        best, bj = x2, j
+                if best is None: break
+                used[t][bj] = True; chain.append(best); cur = best
+            if len(chain) >= max(2, int(K*cover)):
+                out.append(int(round(float(sum(chain)/len(chain)))))
+    # 同一条线可能被串成两段,靠得太近的并掉
+    gap, m = max(8, int(bw.shape[1]*0.02)), []
+    for q in sorted(out):
+        if m and q - m[-1] < gap: continue
+        m.append(q)
+    return m
+
+
 def strip_lines(bw, box):
     """教训 7(最要命的一个):整张表格是**一个**连通域 ——
     横线竖线连成骨架,所有碰到线的字都被吸进去。被划掉那行的字贴着线,

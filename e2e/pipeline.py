@@ -9,7 +9,7 @@ import sys, os, json, numpy as np, cv2
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths import on_path, model as _model, out as _out; on_path()
-from grid import load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
+from grid import vcols, load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
 from cells import boxes, columns, columns_by_gaps, chars_in, chars_from, rows_of_page, pick_columns
 from recognise import Model, prep, snap
 
@@ -390,6 +390,7 @@ def read_header(path, img=None):
     gray = degrid(gray, bw)
     xs0 = vlines(bw); b0 = table_box(bw, xs0)
     xs = solid_v(bw, xs0, b0[1], b0[3])
+    xs_seg = vcols(bw, b0[1], b0[3])      # 分段找的那一套,见 vcols 的注释
     box = table_box(bw, xs or xs0)
     wide = (0, box[1], W, box[3])
     clean, hys = strip_lines(bw, wide)
@@ -399,7 +400,8 @@ def read_header(path, img=None):
     page_h = char_height(bxs)
     best = (0.0, None, [])
     for n, words in SCHEMAS.items():
-        cols, _how = pick_columns(xs, bxs, wide, n)
+        use_xs = xs_seg if len(xs_seg) == n + 1 else xs
+        cols, _how = pick_columns(use_xs, bxs, wide, n)
         if not cols or len(cols) != n: continue
         # 表头字母可能比数据格里的字小,两档都试,让分数去选
         for frac in (0.45, 0.25):
@@ -525,7 +527,8 @@ def parse_page(path, schema, img=None):
     bw = binar(img); H,W = bw.shape
     gray = degrid(gray, bw)
     xs0 = vlines(bw); b0 = table_box(bw, xs0)
-    xs = solid_v(bw, xs0, b0[1], b0[3])               # 滤掉「一列对齐的字」冒充的竖线
+    xs = solid_v(bw, xs0, b0[1], b0[3])
+    xs_seg = vcols(bw, b0[1], b0[3])      # 分段找的那一套,见 vcols 的注释               # 滤掉「一列对齐的字」冒充的竖线
     box = table_box(bw, xs or xs0); wide = (0,box[1],W,box[3])
     clean, hys = strip_lines(bw, wide)
     bxs = boxes(clean, wide)
@@ -535,7 +538,13 @@ def parse_page(path, schema, img=None):
     # 等于 41px,比他们大半数字还高,整页数字被当成线痕筛掉。
     # 同一页的字大小是一致的,所以标尺应该是「本页字高的中位数」。
     MINH = char_height(bxs) * 0.45
-    cols, _how = pick_columns(xs, bxs, wide, len(schema))
+    # 分段找出来的线**正好凑成一张完整格子**(n 列要 n+1 条)时才用它。
+    # 实测它能把漏掉的线找回来(一页 5 条->7 条,另一页 1 条->10 条),
+    # 但线不全的时候反而更糟:切点挪了几像素,邻格的墨被吃进来,
+    # 家人页上 67 读成了 671 —— 数量错就是工钱错,而且错得看不出来。
+    # 所以要么拿到完整的格子,要么老老实实走老路。
+    use_xs = xs_seg if len(xs_seg) == len(schema) + 1 else xs
+    cols, _how = pick_columns(use_xs, bxs, wide, len(schema))
     if cols is None or len(cols) != len(schema):
         return None, f"检测到 {0 if cols is None else len(cols)} 列,表头说有 {len(schema)} 列"
     # 表头行要去掉。表头格子里是 MONTH / COLOR 这种 3~6 个字母的词,
