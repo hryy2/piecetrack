@@ -396,6 +396,18 @@ SPEC["HEADER"] = ("en", _chars(FIELD_WORDS), None)
 # 两道线,不是一道 —— 因为「读不了这张纸」和「这张纸是哪本账」是两个问题,
 # 得给人两句不同的话。旧账本(自由记，没有表格)分数 0.04~0.17;
 # 模板页 0.17~0.83。只在 0.17 擦了一下,中间那段留给「拿不准」。
+# 低于这条线的格子要人看一眼。**只此一处**。
+#
+# 原来这个 0.90 抄在四个地方:通路里记 `_需复核` 用它、adapter 的
+# `review_below` 默认值是它、死掉的 _fit 里还有一份。adapter 那份是**可以
+# 由调用方改的**,另外几份写死 —— 调用方把门槛调到 0.80,界面跟着松,
+# 通路记下的 `_需复核` 和 payroll 看到的却纹丝不动。同一个问题两个答案,
+# 而且不一致的时候没人会发现。
+#
+# (前端那边今天早些时候也是同一种病:服务端说要复核,界面按自己的
+#  置信度算,把标了的行显示成干净的。)
+CONF_REVIEW = 0.90
+
 HEADER_MIN  = 0.40    # 到这条线就定版式
 # 0.30 -> 0.40:Tilly 写的第三张英文页去掉了 PRICE 列(五列的产品账),
 # 那时它还不在版式表里,本该被拒,却以 0.33 擦着 0.30 过线、被当成六列账读。
@@ -496,34 +508,6 @@ def read_header(path, img=None):
             if sc > best[0]: best = (sc, key, got)
     return best
 
-def _fit(recs, schema):
-    """这一页按这个 schema 解出来,有多像一本账。
-
-    对的 schema 会让每一列都落在自己的词表里;错的 schema 读出一堆
-    不在词表里的东西。这正是封闭词表的副产品 —— 它不只能纠错,还能判别。
-    """
-    if not recs: return 0.0
-    good = tot = 0
-    for r in recs:
-        for name in schema:
-            v = r.get(name, "")
-            if not v: continue
-            tot += 1
-            # 只数「落在词表里 **而且是干干净净读出来的**」。
-            # 光看落没落在词表里不行:UNIT 只有四个词,什么都能吸附进去,
-            # 于是 5 列解法在 6 列的页上也拿满分 —— 量的是吸附成没成,
-            # 不是读得准不准。置信度里有这个信息(吸附纠正过的压到 0.5)。
-            if r.get("_置信度", {}).get(name, 0.0) < 0.90: continue
-            if name in ("MONTH","DAY","QTY"): good += v.replace("+","").isdigit()
-            elif name == "PRICE": good += v in PRICES
-            elif name == "ITEM":  good += v in ITEMS
-            elif name == "SIZE":  good += v in ALL_SIZES
-            elif name == "UNIT":  good += v in UNITS
-            elif name == "COLOR": good += v in COLORS
-    if tot < 6: return 0.0
-    # 填得太空的解法不算好解法:错的列数常常整列读空
-    return good/tot * min(1.0, tot / (len(recs)*len(schema)*0.5))
-
 def detect_schema(path, img=None):
     """两本账,自己认出来是哪一本 —— **问这张纸,不猜它的内容**。
 
@@ -597,7 +581,7 @@ def page_lang(gray, clean, cols, rows, bxs, minh, schema, probe=4):
     return "en" if me > mz else "zh"
 
 
-def parse_page(path, schema, img=None):
+def parse_page(path, schema, img=None, review_below=None):
     # 鲁棒性实验用:_FORCE 不为空就用它替掉从磁盘读的图(见 truth/robust.py)
     img = img if img is not None else (_FORCE if _FORCE is not None else load(path))
     img = rot(img, skew(binar(img)))
@@ -645,6 +629,7 @@ def parse_page(path, schema, img=None):
         med = float(np.median(cnt[1:]))
         if med > 0 and cnt[0] >= med*1.6: rows = rows[1:]
 
+    thr = CONF_REVIEW if review_below is None else review_below
     lang = page_lang(gray, clean, cols, rows, bxs, MINH, schema)
     out = []
     prev_item = ""
@@ -655,7 +640,7 @@ def parse_page(path, schema, img=None):
         for name,(ca,cb) in zip(schema, cols):
             t, c, n = read_cell(gray, clean, (ca,ra,cb,rb), name, bxs, MINH, rec, lang)
             rec[name] = t; conf[name] = c
-            if t and c < 0.90: low.append(name)
+            if t and c < thr: low.append(name)
         if rec.get("ITEM"): prev_item = rec["ITEM"]
         rec.pop("_上行ITEM", None)
         rec["_置信度"] = conf

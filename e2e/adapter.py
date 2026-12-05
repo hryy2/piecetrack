@@ -47,6 +47,7 @@ def display(field, v, lang):
 # 转人工的原因要跟着界面语言走 —— 英文界面上弹中文提示没法看。
 # 这些字符串在 payroll.py 里产生,是给人读的,不是状态码。
 from payroll import MSG as _MSG          # 原文从 payroll 来,不手打
+from pipeline import CONF_REVIEW         # 复核门槛只有一处来源,不在这儿另写一个
 
 EXPLAIN_EN = {
     _MSG["no_rate"]:   "The rate card has no entry for this item and size — needs a person",
@@ -154,8 +155,11 @@ def _date(rec, year, period_month=None):
 
 def page(recs, settled, schema, cols, rows_y, img_shape, *,
          page_id, worker_id, worker_name, image_url, scanned_at,
-         year, period_month=None, page_item="", lang="zh", review_below=0.90):
+         year, period_month=None, page_item="", lang="zh", review_below=None):
     """一页 -> 前端的 ScannedPage。"""
+    # 复核门槛只有一处来源:pipeline.CONF_REVIEW。调用方想改就从那一条路改,
+    # 改了之后通路记的 `_需复核`、payroll 看到的、界面标黄的,全都一起动。
+    thr = CONF_REVIEW if review_below is None else review_below
     H, W = img_shape[:2]
     out_rows, flagged = [], False
     for i, (rec, s) in enumerate(zip(recs, settled["记录"])):
@@ -174,7 +178,7 @@ def page(recs, settled, schema, cols, rows_y, img_shape, *,
             if name in ("MONTH","DAY"): continue
             v = rec.get(name, ""); c = round(conf.get(name, 0.0), 3)
             fields[KEY[name]] = {"value": display(name, v, lang), "raw": v, "confidence": c}
-            if v and c < review_below: low.append(KEY[name])
+            if v and c < thr: low.append(KEY[name])
         r = {"rowId": f"{page_id}_r{i+1}", "lineLabel": str(i+1),
              "boundingBox": {"x": round(cols[0][0]/W, 4), "y": round(ra/H, 4),
                              "w": round((cols[-1][1]-cols[0][0])/W, 4),

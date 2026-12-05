@@ -11,8 +11,6 @@ import cv2, numpy as np
 import grid
 from grid import load, binar, skew, rot, vlines, table_box, strip_lines, rows_of, regular
 
-NCOL = 6
-
 def boxes(clean, box):
     """字块的完整外接框(之前只留了纵向)
 
@@ -41,9 +39,17 @@ def boxes(clean, box):
     return out
 
 def columns(xs, bxs, pad=8, ncol=None):
-    """6 列的边界。竖线给的是内部分隔,最外侧两列没有框线 ——
-    靠文字自己的横向范围补出来。"""
-    N = ncol or NCOL          # 表头说有几列,就按几列解 —— 不猜
+    """这几列的边界。竖线给的是内部分隔,最外侧两列没有框线 ——
+    靠文字自己的横向范围补出来。
+
+    `ncol` 必须给。原来写的是 `N = ncol or NCOL`,`NCOL` 是写死的 6 ——
+    传不进来就**默默按六列解**。那是最坏的一种兜底:一张五列的账会被
+    切成六列,读出一页看着像模像样的错数据,没有任何地方报错。
+    版式现在是读表头读出来的,列数永远是知道的;不知道就该当场停下。
+    """
+    if not ncol or ncol < 2:
+        raise ValueError("columns() 要知道有几列 —— 不能猜")
+    N = ncol
     xs = sorted(xs)
     if len(xs) == N+1:            # 两侧外框都画了
         return list(zip(xs[:-1], xs[1:]))
