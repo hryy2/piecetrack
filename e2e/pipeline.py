@@ -233,6 +233,25 @@ def force_split(clean, cell, n, minh):
         out.append((x0+lo+e[i]+int(nz[0]), y0+ty, x0+lo+e[i]+int(nz[-1])+1, y0+by))
     return out
 
+def _pos_allow(kind, n, allow):
+    """月和日按位置能出现哪些数字。不是这两个字段就返回 None。
+
+    月份只能是 1~12,所以两位数的月份只有 10、11、12 —— 第一位必须是 1,第二位只能 0/1/2。
+    日期是 1~31,两位数的第一位只能是 0~3。
+
+    这是**世界本来的样子**,不是可调的参数。品类、规格、颜色、单价全都有词表
+    兜着,唯独月和日一直当自由数字串读:实测账上写 11 的月份,读出来有
+    19、17、61、5 —— 这些根本不是月份。限住之后,第二位的 9 连出现的机会都没有。
+    (读完再纠正不行:到那时模型已经把 9 当成最优解输出了,别的候选丢了。)
+    """
+    if kind not in ("MONTH", "DAY") or n < 1 or n > 2: return None
+    if n == 1: return [allow]                      # 一位数:1~9 都可能
+    # 两位数的月份只有 10、11、12 —— **第一位必须是 1**,第二位只能 0/1/2。
+    # (只限第二位不够:61 的两位都「合法」,可 61 不是月份。)
+    if kind == "MONTH": return ["1", "012"]
+    return ["0123", allow]                         # 日:第一位 0~3
+
+
 def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
     """一个格子读成一串字符 + 最低置信度。
 
@@ -289,7 +308,27 @@ def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
         text = "".join(t for t,_ in parts)
         conf = min((c for _,c in parts), default=1.0)
     else:
-        out = model(use)([prep(framed(gray, b, mask=clean)) for b in chs], allow=allow)
+        crops = [prep(framed(gray, b, mask=clean)) for b in chs]
+        pa = _pos_allow(kind, len(chs), allow)
+        if pa is None:
+            out = model(use)(crops, allow=allow)
+        else:
+            # 按位置限字符集:月和日的取值范围是**世界本来的样子**,不是参数。
+            # 一位一位读、每位只许出现可能的数字,比读完再去纠正可靠 ——
+            # 纠正的时候信息已经丢了。
+            out = []
+            for cr, al in zip(crops, pa):
+                out += model(use)([cr], allow=al)
+            # **限住会凭空制造把握。** 概率是在限住之后重新归一的:两位数月份
+            # 的第一位只许是「1」,归一完就是 1.0 —— 哪怕纸上写的根本不是 1。
+            # 原来 96 这种无效月份会被日期组装挡下来转人工,限住之后变成
+            # 10,合法、好看、而且错 —— 把一个显眼的失败换成了一个像真的错误,
+            # 这正是这个项目最不该干的事。
+            # 所以再不限字符集读一遍:**模型的第一选择根本不是个可能的值**,
+            # 这件事本身就是不确定的证据,把置信度压到和「吸附纠正过」同一档。
+            free = model(use)(crops, allow=allow)
+            if [c for c, _ in free] != [c for c, _ in out]:
+                out = [(c, min(p, 0.5)) for c, p in out]
         text = "".join(c for c,_ in out)
         conf = min((p for _,p in out), default=1.0)
         # 同一个道理:没被任何字块盖住的墨 = 很可能漏了一个字。
