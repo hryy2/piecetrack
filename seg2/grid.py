@@ -220,6 +220,58 @@ def hspan(bw, ys, frac=0.6):
     return int(np.median(L)), int(np.median(R))
 
 
+def _text_h(sub, hl):
+    """这一页字大概多高 —— 在去线之前估,给竖核定长度用。
+
+    先减掉横线(这一步此时已经算好了),再数连通域。竖线也在里头,
+    但它们又长又少,按高度取中位数时压不过成百上千个字。
+    超过表高八分之一的直接不算 —— 那只能是线。
+    """
+    x = cv2.bitwise_and(sub, cv2.bitwise_not(cv2.dilate(hl, np.ones((3, 3), np.uint8))))
+    n, _lab, st, _c = cv2.connectedComponentsWithStats(x, 8)
+    H = sub.shape[0]
+    hs = [st[i, cv2.CC_STAT_HEIGHT] for i in range(1, n)
+          if 4 < st[i, cv2.CC_STAT_HEIGHT] < H / 8]
+    return float(np.median(hs)) if hs else 30.0
+
+
+def vmask(sub, hl=None, K=6):
+    """竖线的像素图 —— **分段开运算**,不是一根贯穿全高的直核。
+
+    教训 17 第三次登场。原来这里是 `MORPH_OPEN` 配一根 0.06×表高 的竖核:
+    表高 1500 就是 90 像素,要求这条线在 90 像素里一横一竖都不偏。
+    手画的线整幅漂 14~28px,再加上笔尖抖,撑不过去。
+
+    撑不过去的后果不是「线没去掉」这么简单 —— **它们留在图里被当成文字**。
+    实测密页子上有 48 个又高又窄的块(高 45~53,同一条线在不同行差了 5px),
+    稀页子上是 0 个。这些假「字」会把整页字高的中位数拉低(28 对 34)、
+    混进列间空白的统计里,于是行、列、字高三样一起偏。
+
+    分段之后核只要在一段里成立,段与段之间的漂移不用管。
+    """
+    H = sub.shape[0]
+    if H < 40: return cv2.morphologyEx(sub, cv2.MORPH_OPEN,
+                                       cv2.getStructuringElement(cv2.MORPH_RECT, (1, 15)))
+    sh = max(40, H // K)
+    out = np.zeros_like(sub)
+    # 核长有两头约束:**要比最高的字高**(否则笔画也被当成线减掉),
+    # **又要短到线在这一段里漂不出一个像素**(否则开运算打断,线留在图里当字)。
+    # 所以按**这一页的字高**定,不按表高。原来是 0.06×表高:越密的页表越高、
+    # 核越长、漂得越厉害 —— 正好反了。写死 45px 也不行:密页字小(31)够用,
+    # en1 字大(39)就被啃掉笔画,准确率从 80.9% 掉到 74.5%。
+    th = _text_h(sub, hl) if hl is not None else 30.0
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(25, int(th * 1.45))))
+    for i in range(K):
+        a = i * sh
+        b = (i + 1) * sh if i < K - 1 else H
+        if b - a < 10: continue
+        # 窗口上下各放宽一个核,免得开运算在段边上啃掉线头
+        wa, wb = max(0, a - k.shape[0]), min(H, b + k.shape[0])
+        op = cv2.morphologyEx(sub[wa:wb], cv2.MORPH_OPEN, k)
+        out[a:b] = op[a - wa:a - wa + (b - a)]
+    return out
+
+
 def strip_lines(bw, box):
     """教训 7(最要命的一个):整张表格是**一个**连通域 ——
     横线竖线连成骨架,所有碰到线的字都被吸进去。被划掉那行的字贴着线,
@@ -234,7 +286,7 @@ def strip_lines(bw, box):
     vk = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15,int(H*0.06))))
     hl, ys = hrules(sub, W, H)
     ys = [y0 + y for y in ys]
-    vl = cv2.morphologyEx(sub, cv2.MORPH_OPEN, vk)
+    vl = vmask(sub, hl)
     lines = cv2.dilate(cv2.bitwise_or(hl,vl), np.ones((3,3),np.uint8))
     clean = cv2.bitwise_and(sub, cv2.bitwise_not(lines))
     # 减线会把跨线的笔画切断,轻微闭运算接回来
