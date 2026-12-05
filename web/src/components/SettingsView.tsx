@@ -28,46 +28,73 @@ import { TrainingSampleModal } from './TrainingSampleModal';
 
 type SettingsTab = 'fields' | 'rates' | 'currency' | 'period' | 'threshold';
 
-// Measured on 504 characters from three held-out writers.
-const MEASURED_COVERAGE = [
-  { threshold: 50, coverage: 82.1, accuracy: 97.6 },
-  { threshold: 70, coverage: 68.3, accuracy: 99.4 },
-  { threshold: 80, coverage: 56.2, accuracy: 99.7 },
-  { threshold: 90, coverage: 36.9, accuracy: 100.0 },
-  { threshold: 95, coverage: 20.2, accuracy: 100.0 },
-] as const;
+// 风险-覆盖曲线。**在真实账本页上量的,不是模板字块。**
+//
+// 原来这里放的是模板那一折(504 块、三个留出写者),数字好看得多:
+// 门槛 90 时覆盖 36.9%。可真实页上只有 19% —— **把能自动放过的比例
+// 说大了快一倍**,而这个滑块决定的正是哪些格子不经人看就拿去算钱。
+// 文档里早就写过「模板上得的 conf>=0.90 零错误在真实页上是反的」,
+// 这一屏是那条结论唯一没改到的地方。
+//
+// 两套都给,因为它们框住了作坊真会遇到的情况:
+//   copied = 家人 5 页,模型没见过的笔迹,照模板认真抄
+//   daily  = 用户自己 14 页,按真实记账的样子写(涂改、挤行、划掉)
+// 后者更难,而且**任何门槛都做不到零错误**(见下面的提示)。
+// 数字来自 truth/riskcov.py;改了识别就要重跑,不要手改。
+const MEASURED = {
+  copied: {
+    label: 'Careful copying, writer the model has never seen',
+    n: 282,
+    pts: [
+      { threshold: 50, coverage: 77, accuracy: 91.7 },
+      { threshold: 80, coverage: 38, accuracy: 98.1 },
+      { threshold: 90, coverage: 19, accuracy: 100.0 },
+      { threshold: 95, coverage: 10, accuracy: 100.0 },
+    ],
+  },
+  daily: {
+    label: 'Pages written the way the ledger is really kept',
+    n: 446,
+    pts: [
+      { threshold: 50, coverage: 73, accuracy: 82.8 },
+      { threshold: 80, coverage: 47, accuracy: 92.8 },
+      { threshold: 90, coverage: 28, accuracy: 92.0 },
+      { threshold: 95, coverage: 17, accuracy: 92.3 },
+    ],
+  },
+} as const;
 
-function interpolateMeasuredCoverage(thresholdPct: number): {
+
+type Curve = readonly { threshold: number; coverage: number; accuracy: number }[];
+
+// 量到哪儿就说到哪儿:门槛落在两个测点之间就线性插值,落在两头就**夹住**,
+// 不外推 —— 外推出来的数看着和量出来的一样确定,其实没量过。
+function interpolateCurve(pts: Curve, thresholdPct: number): {
   coverage: number;
   accuracy: string;
 } {
-  const formatAcc = (val: number) => Math.min(99.9, val).toFixed(1);
-
-  if (thresholdPct <= MEASURED_COVERAGE[0].threshold) {
-    return {
-      coverage: Math.round(MEASURED_COVERAGE[0].coverage),
-      accuracy: formatAcc(MEASURED_COVERAGE[0].accuracy),
-    };
-  }
-  const last = MEASURED_COVERAGE[MEASURED_COVERAGE.length - 1];
-  if (thresholdPct >= last.threshold) {
-    return {
-      coverage: Math.round(last.coverage),
-      accuracy: formatAcc(last.accuracy),
-    };
-  }
-  for (let i = 0; i < MEASURED_COVERAGE.length - 1; i++) {
-    const lower = MEASURED_COVERAGE[i];
-    const upper = MEASURED_COVERAGE[i + 1];
-    if (thresholdPct >= lower.threshold && thresholdPct <= upper.threshold) {
-      const ratio = (thresholdPct - lower.threshold) / (upper.threshold - lower.threshold);
+  // 原来准确率显示前套了一层 Math.min(99.9, …),于是量到的 100% 永远
+  // 显示成 99.9%。出发点是好的(别承诺零错误),做法是错的:那是
+  // **偷偷改掉一个测量值**。该说的话用话说,见下面那段提示。
+  const fmt = (v: number) => v.toFixed(1);
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  if (thresholdPct <= first.threshold)
+    return { coverage: Math.round(first.coverage), accuracy: fmt(first.accuracy) };
+  if (thresholdPct >= last.threshold)
+    return { coverage: Math.round(last.coverage), accuracy: fmt(last.accuracy) };
+  for (let i = 0; i < pts.length - 1; i++) {
+    const lo = pts[i];
+    const hi = pts[i + 1];
+    if (thresholdPct >= lo.threshold && thresholdPct <= hi.threshold) {
+      const r = (thresholdPct - lo.threshold) / (hi.threshold - lo.threshold);
       return {
-        coverage: Math.round(lower.coverage + ratio * (upper.coverage - lower.coverage)),
-        accuracy: formatAcc(lower.accuracy + ratio * (upper.accuracy - lower.accuracy)),
+        coverage: Math.round(lo.coverage + r * (hi.coverage - lo.coverage)),
+        accuracy: fmt(lo.accuracy + r * (hi.accuracy - lo.accuracy)),
       };
     }
   }
-  return { coverage: 56, accuracy: '99.7' };
+  return { coverage: Math.round(last.coverage), accuracy: fmt(last.accuracy) };
 }
 
 export const SettingsView: React.FC = () => {
@@ -1270,17 +1297,36 @@ export const SettingsView: React.FC = () => {
 
               {(() => {
                 const thresholdPct = Math.round(confidenceThreshold * 100);
-                const { coverage, accuracy } = interpolateMeasuredCoverage(thresholdPct);
+                const sets = [MEASURED.copied, MEASURED.daily] as const;
                 return (
-                  <div className="space-y-1.5">
+                  <div className="space-y-2.5">
                     <p className="text-xs text-neutral-600 leading-relaxed">
-                      At {thresholdPct}%, about {coverage}% of characters pass without review, and {accuracy}% of those are correct.
+                      At {thresholdPct}%, this is what was measured on real ledger pages:
                     </p>
-                    <p className="text-[11px] text-neutral-400">
-                      Measured on 504 characters from three writers the model had never seen.
-                    </p>
+                    <div className="space-y-2">
+                      {sets.map((set) => {
+                        const { coverage, accuracy } = interpolateCurve(set.pts, thresholdPct);
+                        return (
+                          <div key={set.label} className="rounded border border-neutral-200 px-3 py-2">
+                            <p className="text-[11px] text-neutral-500">{set.label}</p>
+                            <p className="text-xs text-neutral-700 leading-relaxed">
+                              about <span className="font-mono">{coverage}%</span> of fields pass
+                              without review, and <span className="font-mono">{accuracy}%</span> of
+                              those are correct
+                              <span className="text-neutral-400"> ({set.n} fields)</span>
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
                     <p className="text-xs text-neutral-600 leading-relaxed">
                       Raising the threshold sends more fields to review and lets fewer errors through.
+                    </p>
+                    <p className="text-[11px] text-neutral-500 leading-relaxed">
+                      On the pages written the way the ledger is really kept, no threshold is
+                      error-free: a few wrong readings still come back at full confidence. Use the
+                      slider to choose how much checking you want, not as a guarantee that what
+                      passes is right.
                     </p>
                   </div>
                 );

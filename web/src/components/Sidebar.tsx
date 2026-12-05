@@ -2,6 +2,61 @@ import React from 'react';
 import { Calendar, Camera, Users, History, Settings, FileCheck2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppView } from '../types';
+import { health } from '../api/client';
+
+type ServiceState =
+  | { kind: 'checking' }
+  | { kind: 'down' }
+  | { kind: 'up'; model: string; rates: string; ratesAreExample: boolean };
+
+/** 侧栏底部:说一件真的事。
+ *
+ * 这儿原来写着「Studio Workshop」—— 一个**应用里根本不存在的**作坊名,
+ * 和我清掉的那批假种子数据同一类:凭空编出来、看着像真的。
+ *
+ * 换成识别服务的实情,尤其是**工价表是不是示例那份**。`/health` 一直在
+ * 报这个字段,界面从来没问过:服务跑在 rates.example.csv 上的时候,
+ * 每一笔工钱都是拿编的价算出来的,而屏幕上一个字都不会提。
+ * 这正是这个项目一路在清的那种「安静的错」。
+ */
+function useServiceState(): ServiceState {
+  const [s, setS] = React.useState<ServiceState>({ kind: 'checking' });
+  React.useEffect(() => {
+    let live = true;
+    health()
+      .then(h => live && setS({ kind: 'up', model: h.model, rates: h.rates,
+                               ratesAreExample: h.ratesAreExample }))
+      .catch(() => live && setS({ kind: 'down' }));
+    return () => { live = false; };
+  }, []);
+  return s;
+}
+
+const ServiceFooter: React.FC = () => {
+  const s = useServiceState();
+  if (s.kind === 'checking')
+    return <p className="px-3 py-1 text-[11px] text-neutral-300">Checking service…</p>;
+  if (s.kind === 'down')
+    return (
+      <p className="px-3 py-1 text-[11px] text-neutral-500">
+        Recognition service not reachable — scanning is unavailable.
+      </p>
+    );
+  if (s.ratesAreExample)
+    return (
+      <div className="px-3 py-1.5 rounded border border-[var(--status-check-border)] bg-[var(--status-check-bg)]">
+        <p className="text-[11px] font-semibold text-[var(--status-check)]">Example rates</p>
+        <p className="text-[11px] text-[var(--status-check)] leading-snug">
+          Pay is being calculated from the sample rate table, not the workshop's own.
+        </p>
+      </div>
+    );
+  return (
+    <p className="px-3 py-1 text-[11px] text-neutral-400 truncate" title={`${s.model} · ${s.rates}`}>
+      Service ready · {s.rates}
+    </p>
+  );
+};
 
 export const Sidebar: React.FC = () => {
   const { activeView, setActiveView, flaggedPagesCount } = useApp();
@@ -125,11 +180,9 @@ export const Sidebar: React.FC = () => {
           </nav>
         </div>
 
-        {/* Workshop Profile indicator */}
+        {/* 识别服务的实情 —— 见 ServiceFooter */}
         <div className="p-3 border-t border-neutral-100">
-          <div className="px-3 py-1 text-[11px] text-neutral-400 truncate">
-            Studio Workshop
-          </div>
+          <ServiceFooter />
         </div>
       </aside>
 
