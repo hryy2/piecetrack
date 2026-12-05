@@ -719,10 +719,30 @@ def parse_page(path, schema, img=None, review_below=None):
     return out, None
 
 def fill_down(records, carry):
-    """空格 = 同上。这是格式里明写的规矩,不是猜。"""
-    last = {}
+    """空格 = 同上。这是格式里明写的规矩,不是猜。
+
+    搬值的时候**把来源的把握一起搬过来**。
+
+    空格读出来是 `("", 1.0)` ——「我确定这格是空的」。原来只搬值、不搬
+    置信度,那个 1.0 就留在原地,于是「我确定这格是空的」变成了
+    「我确定这格是 3 月 8 日」。**搬来的值顶多和它的来源一样可靠。**
+
+    实测后果:演示页上有一行月份读错(置信 0.616),跨年规则把它推到
+    去年 7 月;下面三行写的是「同上」,于是三行都拿到**去年 7 月、
+    置信度 1.0、没有任何记号**。四行活一起掉出本期结算,悄悄不发钱。
+
+    和「读空返回 1.0」是同一个病的第三次:**一个推导出来的值,
+    声称了它没挣来的确定性。**
+    """
+    last, last_c, last_low = {}, {}, {}
     for r in records:
+        conf = r.setdefault("_置信度", {})
+        low = r.setdefault("_需复核", [])
         for k in carry:
-            if r.get(k): last[k] = r[k]
-            elif k in last: r[k] = last[k]
+            if r.get(k):
+                last[k], last_c[k], last_low[k] = r[k], conf.get(k, 0.0), k in low
+            elif k in last:
+                r[k] = last[k]
+                conf[k] = last_c[k]
+                if last_low[k] and k not in low: low.append(k)
     return records

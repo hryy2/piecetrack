@@ -169,7 +169,17 @@ def page(recs, settled, schema, cols, rows_y, img_shape, *,
         iso, ok = _date(rec, year, period_month)
         dconf = min([conf.get(k, 0.0) for k in ("MONTH","DAY") if k in schema] or [0.0])
         fields["date"] = {"value": iso, "confidence": round(dconf, 3)}
-        if not ok: low.append("date")
+        # 日期**也要按置信度过门槛**,和别的字段一样。
+        #
+        # 原来只有 `if not ok` —— 只在「拼不成一个合法日期」时才标。
+        # 置信度算出来了,一次都没跟门槛比过。于是 0.478 的日期
+        # 显示成一个笃定的日期,没有任何记号。
+        #
+        # 偏偏这一格比别的都重一层:它决定这笔活算进**哪个结算周期**。
+        # 月份读错一位,跨年规则就把它推到去年 —— 这行活直接掉出本期,
+        # **悄悄不发钱**,而且屏幕上看不出任何异样。
+        # (实测:演示那三页里有 9 行这样的日期,一行都没标。)
+        if not ok or dconf < thr: low.append("date")
         if page_item and "ITEM" not in schema:
             # 颜色账整本是同一样东西,品类写在本子上不写在行里 —— 补回每一行
             fields["item"] = {"value": display("ITEM", page_item, lang),
