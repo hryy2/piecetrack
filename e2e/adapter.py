@@ -180,7 +180,17 @@ def page(recs, settled, schema, cols, rows_y, img_shape, *,
                              "w": round((cols[-1][1]-cols[0][0])/W, 4),
                              "h": round((rb-ra)/H, 4)},
              "fields": fields, "notes": {"batch": "", "qc": ""},
-             "void": bool(s.get("作废")), "needsReview": low or s.get("金额") is None,
+             "void": bool(s.get("作废")),
+             # 作废的行**也要人看一眼**。
+             #
+             # 划线是手画的:歪、淡、有时只划半行,检测必然有错。而原来
+             # 「作废」是**静默**的 —— 判成作废就不发钱,没人复核。
+             # 检测误判一行,就是有人干了活、悄悄少拿一笔。
+             #
+             # 检测器再怎么调都有错的时候,不该让它一个人说了算。
+             # 误判的代价于是从「少发一笔工钱」降成「多看一眼」。
+             # (反过来漏判也一样:漏了就按有效行算钱,也要人看。)
+             "needsReview": low or s.get("金额") is None or bool(s.get("作废")),
              "reviewFields": sorted(set(low)),
              "qty": s.get("数量"), "rate": s.get("单价"), "amount": s.get("金额"),
              "explain": explain(s.get("说明"), lang)}

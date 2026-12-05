@@ -261,9 +261,17 @@ def struck_rows(bw, rows, x0, x1, K=8, need=0.60, margin=10):
             if prof.size == 0: continue
             ys.append(a + int(np.argmax(prof))); cov.append(float(prof.max()))
         if not cov: continue
-        # 高点要挨在一起:一道划线横贯时高度大致一致;
-        # 各写各的字时,每段的最浓处高低乱跳。
-        if max(ys) - min(ys) > (rb - ra) * 0.45: continue
+        # **笔直而且满格的,是表格线,不是划线。**
+        # 划线是手画的:歪、浓淡不匀,而且可能只划半行(账上见过从 SIZE
+        # 那一列才开始划的)。表格线是尺子比着的,八段都接近满覆盖、
+        # 高点几乎在同一排像素上。实测误判的那一行:覆盖 1.00、散布 5px;
+        # 真划线:覆盖 0.43~0.95、散布 18~27px。
+        spread = max(ys) - min(ys)
+        if spread <= 8 and min(cov) >= 0.80: continue
+        # 高点要大致挨在一起 —— 是一道线,不是各写各的字。
+        # 门槛按行高放宽到 0.6:密页子行矮(44~56px),手画的划线在
+        # 这么矮的行里也能飘二十多像素,0.45 把真划线挡在外面了。
+        if spread > (rb - ra) * 0.6: continue
         if sum(1 for c in cov if c >= 0.5) / len(cov) >= need:
             out.add(i)
     return out

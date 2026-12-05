@@ -108,13 +108,16 @@ export function fieldNeedsReview(
 }
 
 /**
- * 整行要不要人看,一句话:**任何一格要人看,或者这行定不了价。**
+ * 整行要不要人看,一句话:**任何一格要人看,这行定不了价,或者这行被判成作废。**
  *
- * 划掉的行除外 —— 账上已经划了,既不发钱也不用核。
+ * 作废的行原来是**不用核**的 —— 判成作废就不发钱,直接跳过。那是把一个
+ * 必然会出错的判断做成了静默的:划线是手画的,歪、淡、有时只划半行,
+ * 检测误判一行,就是有人干了活、悄悄少拿一笔。
+ * 现在误判的代价是「多看一眼」,不是「少发一笔工钱」。
  */
 export function rowNeedsReview(row: RecognitionRow, threshold?: number): boolean {
   const served = row as RecognitionRow & { amount?: number | null; void?: boolean };
-  if (served.void) return false;
+  if (served.void) return true;
   if (served.amount === null) return true;
   return Object.keys(row.fields).some(key => fieldNeedsReview(row, key, threshold));
 }
