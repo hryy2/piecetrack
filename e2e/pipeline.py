@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths import on_path, model as _model, out as _out; on_path()
 from grid import vcols, load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
-from cells import boxes, columns, columns_by_gaps, chars_in, chars_from, rows_of_page, pick_columns
+from cells import struck_rows, boxes, columns, columns_by_gaps, chars_in, chars_from, rows_of_page, pick_columns
 from recognise import Model, prep, snap
 
 from rates import (RATE, ITEMS, SIZE_OF, UNIT_OF, ALL_SIZES, PRICES, PRICE_KEY, UNITS,
@@ -567,7 +567,8 @@ def parse_page(path, schema, img=None):
     lang = page_lang(gray, clean, cols, rows, bxs, MINH, schema)
     out = []
     prev_item = ""
-    for (ra, rb, _n) in rows:
+    struck_idx = struck_rows(bw, rows, min(c[0] for c in cols), max(c[1] for c in cols))
+    for ri, (ra, rb, _n) in enumerate(rows):
         rec, low, conf = {}, [], {}
         rec["_上行ITEM"] = prev_item     # 只给 size_spec 收窄词表用,不进结果
         for name,(ca,cb) in zip(schema, cols):
@@ -580,8 +581,11 @@ def parse_page(path, schema, img=None):
         rec["_需复核"] = low
         rec["_y"] = (ra, rb)
         rec["_cols"] = cols        # 画框要用;放在记录里而不是全局,免得并发串台
-        # 作废:有一条横贯的划线压在这一行的文字上(不是落在两行之间)
-        rec["_作废"] = any(ra+4 <= y <= rb-4 for y in struck_ys)
+        # 作废:这一行的字当中有一道横贯的墨。
+        # struck_ys 是老办法(靠横线检测)的结果,留着当补充 —— 它漏得多,
+        # 但画得工整的划线它能抓到,两个取并集只会多标不会少标。
+        # 这个方向是对的:多标一行,人多看一眼;少标一行,作废的工钱发出去了。
+        rec["_作废"] = (ri in struck_idx) or any(ra+4 <= y <= rb-4 for y in struck_ys)
         out.append(rec)
     return out, None
 

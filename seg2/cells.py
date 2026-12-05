@@ -226,6 +226,49 @@ def rows_by_rules(hys, bxs, box):
         if n: out.append((int(a), int(b), n))
     return (out, struck) if len(out) >= 3 else (None, [])
 
+def struck_rows(bw, rows, x0, x1, K=8, need=0.60, margin=10):
+    """哪几行被划掉了。返回行号的集合。
+
+    原来是靠 complete_rules:凡是「不落在行距格子上」的横线就当划线。
+    那条规则要求划线**先被 hrules 当成一条线检出来**,而实测它检不出来 ——
+    第一张英文页上那道划线,横向覆盖只有 50%(真格线是 84~100%),
+    而且在 28px 的高度上来回飘,比格线更淡更弯,正好卡在 hrules 的门槛外面。
+    于是那一行被当成有效行。**作废的行当成有效的,钱就发出去了。**
+    (那条规则还把表格最下面的边框误判成了划线 —— 手画的行高不匀,
+     最后一格比中位行距高三成,相位对不上。)
+
+    所以不再问「这儿有没有一条横线」,改问本来就该问的那句:
+    **这一行的字当中,有没有一道横贯的墨。**
+
+    按宽度分 K 段,每段取墨最多的那一行像素;够多段的覆盖率够高、
+    而且这些高点的 y 彼此挨得近(是一道线,不是各自的笔画),就算划掉。
+    分段同样是为了容忍手画的弯 —— 和竖线、横线那两处是同一个道理。
+
+    实测第一张英文页:划掉那行 0.88,其余十行全是 0.00。
+    """
+    out = set()
+    if x1 - x0 < 40: return out
+    for i, r in enumerate(rows):
+        ra, rb = r[0], r[1]
+        a, b = ra + margin, rb - margin
+        if b - a < 8: continue
+        ys, cov = [], []
+        for k in range(K):
+            ca = x0 + (x1 - x0) * k // K
+            cb = x0 + (x1 - x0) * (k + 1) // K
+            if cb - ca < 4: continue
+            prof = (bw[a:b, ca:cb] > 0).mean(1)
+            if prof.size == 0: continue
+            ys.append(a + int(np.argmax(prof))); cov.append(float(prof.max()))
+        if not cov: continue
+        # 高点要挨在一起:一道划线横贯时高度大致一致;
+        # 各写各的字时,每段的最浓处高低乱跳。
+        if max(ys) - min(ys) > (rb - ra) * 0.45: continue
+        if sum(1 for c in cov if c >= 0.5) / len(cov) >= need:
+            out.add(i)
+    return out
+
+
 def rows_of_page(hys, bxs, box):
     """返回 (行, 划掉的横线 y)。
 
