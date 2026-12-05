@@ -6,8 +6,27 @@ The character recognition model is trained on handwriting I collected and labell
 the model had never seen it reads **92.5%** of Chinese characters and **86.7%** of Latin letters.
 
 Reading whole pages is the harder half. End to end — photograph in, wages out — on five pages written
-by people the model had never seen: **84.5% of cells correct, 5 of 5 pages row-aligned**, and 21% of
-cells cleared for auto-approval at zero measured errors. The rest are flagged for a person to check.
+by people the model had never seen: **85.1% of cells correct, 5 of 5 pages row-aligned**, and 19% of
+cells cleared for auto-approval with no error among them. The rest are flagged for a person to check.
+
+On pages written the way the ledger is really kept — crossings-out, cramped rows, corrections — it
+reads 69.1%, and **no confidence threshold is error-free there**. A page total is wrong until someone
+has worked the review queue. What the system is good at is saying which fields to look at.
+
+---
+
+**If you only read one section:** [A fallback hides the thing it protects you
+from](#a-fallback-hides-the-thing-it-protects-you-from) — three faults that ran for months without
+raising an error, and what they had in common.
+
+| | |
+| --- | --- |
+| How the data was collected and checked | [Collecting the data](#collecting-the-data) · [Checking it before training](#checking-the-data-before-training-it) |
+| What the model scores and why that is the wrong number | [Evaluation](#evaluation) · [From accuracy to a product decision](#from-accuracy-to-a-product-decision) |
+| Reading a real page | [Constrained input as an error-correcting code](#constrained-input-as-an-error-correcting-code) · [Which ledger is this?](#which-ledger-is-this-read-the-heading-dont-guess-the-contents) |
+| What it refuses to do, and why | [Refusing to guess](#refusing-to-guess) · [Nothing that affects pay happens silently](#nothing-that-affects-pay-happens-silently) |
+| What went wrong | [Six bugs, one shape](#six-bugs-one-shape) · [Constraints can manufacture certainty](#constraints-can-manufacture-certainty) · [Things that did not work](#things-that-did-not-work) |
+| Where it stands | [Current status](#current-status) · [Running it](#running-it) |
 
 ---
 
@@ -17,9 +36,11 @@ A relative runs a small sewing workshop. Every worker keeps a notebook and write
 
 ```
 7.29号  黑色54套 + 咖色54套 + 灰色30套
-7.30号  防潮垫 (80×1.9) 51个
-8.01号  防尘罩 26个+26个+16个
+7.30号  防潮垫 (80×190) 51个
+8.01号  狗罩 26个+26个+16个
 ```
+
+*(Illustrative lines in the workshop's own shorthand, not copied from a real notebook.)*
 
 At the end of the month the owner reads every notebook, adds it up by hand, and copies the totals into his own ledger. It takes a long time and it is easy to get wrong — and a mistake here is somebody's wages.
 
@@ -29,10 +50,10 @@ Reading the characters is the easy part. Knowing what they mean is not:
 
 | What is written | What it means | What a general OCR returns |
 | --- | --- | --- |
-| `(80×1.9) 51个` | **51** items, sized 80cm × 1.9m. The `×` is a dimension, not multiplication | a row of numbers |
+| `(80×190) 51个` | **51** items, sized 80cm × 190cm. The `×` is a dimension, not multiplication | a row of numbers |
 | `26个+26个+16个` | **68** items. Here the `+` really is addition | three separate numbers |
 | `黑色54套 + 咖色54套` | **two** records, priced separately | one line of text |
-| `防潮垫` + `套` vs `防潮垫` + `个` | ¥1.10 and ¥0.60 — **the rate depends on the item and unit together** | no pricing at all |
+| `毛垫` + `方` vs `毛垫` + `条` | two different rates — **the rate is the item and the second key together**, and for this product the second key is the unit, not a size | no pricing at all |
 
 Both symbols appear in the same notebook, on the same page, meaning different things. That logic has to be written down as rules; no amount of recognition accuracy supplies it.
 
@@ -47,7 +68,7 @@ The samples were written into a printed A4 template where **every cell carries a
 | | |
 | --- | --- |
 | Samples | 6,174 |
-| Classes | 88 — 24 Chinese characters, 2 symbols (`×` `+`), 10 digits, 52 Latin letters |
+| Classes | 88 collected — 24 Chinese characters, 2 symbols (`×` `+`), 10 digits, 52 Latin letters. The two shipping models cover 41 and 52 of them; see [Evaluation](#evaluation) |
 | Writers | 19 (16 wrote the Chinese page, 11 the English page) |
 | Per Chinese character | 82 samples |
 | Per Latin letter | 61–62 samples |
@@ -61,9 +82,20 @@ Writers were asked to use their normal hand, not to write neatly. Pens range fro
 
 Half the sheets came back printed from an earlier version of the template, so there are two extraction paths:
 
-**`warp_cells.py` — sheets with corner markers.** Four black squares give four known points, which is enough for a homography that removes perspective and scale in one step. The cell coordinates are not inferred from the image at all: `build_model.js` renders the template in a headless browser and reads each cell's geometry from the page itself, so the grid is exact.
+**`warp_cells.py` — sheets with corner markers.** Four black squares printed at the corners give four
+points whose position on the page is known in advance. Four matching pairs are exactly what is needed
+to compute the transform that flattens the photograph back into the original rectangle, taking out
+camera angle and distance together. After that the cell coordinates are not inferred from the image at
+all: `build_model.js` renders the template in a headless browser and reads each cell's geometry from
+the page itself, so the grid is exact.
 
-**`grid_cells.py` — sheets without them.** Morphological opening keeps only strokes that run a long way horizontally or vertically, which discards the handwriting and leaves the printed rules. A cell's side borders run exactly as far as the cell is tall, so projecting the vertical rules onto the y axis gives a square wave whose peaks *are* the rows; the horizontal rules do the same for columns. Rows are measured inside the first two columns only — a row of two cells carries a fifth of the signal of a row of ten and vanishes under any threshold that suits the others.
+**`grid_cells.py` — sheets without them.** Morphological opening keeps only strokes that run a long way
+horizontally or vertically, which discards the handwriting and leaves the printed rules. The grid is
+then found by counting ink along each axis: a row of cells has vertical rules running its full height,
+so the count of ink pixels along the y axis is high across a row and drops between rows, and the peaks
+mark the rows. Horizontal rules do the same for columns. Rows are measured inside the first two columns
+only — a row of two cells has a fifth of the ink of a row of ten, and disappears under any threshold
+that suits the others.
 
 All 125 photographs were extracted successfully.
 
@@ -126,17 +158,27 @@ Per-writer, Chinese: 91.7% / 95.8% / 92.4%. Reported separately because a single
 | None | 90.9% | 92.5% | 92.9% | **92.1%** |
 | Mild | 93.1% | — | — | **93.1%** (one seed) |
 
-My first augmentation settings cost 4.5 points. Three seeds, ranges that do not overlap, paired t-test p ≈ 0.01.
+My first augmentation settings cost 4.5 points. Three seeds each way, and the two ranges do not
+overlap — the worst run without augmentation beat the best run with it.
 
-The diagnosis came from measuring the data: upper-case letters in this collection are **1.4%** taller than lower-case, while the scale jitter spanned ±15% — an order of magnitude larger than the signal it was burying. Morphological dilation up to a 5×5 kernel on a 64×64 image had the same effect on thin strokes. Dialled back inside the range a different hand would actually produce, augmentation helps again.
+The diagnosis came from measuring the data rather than tuning. Upper-case letters in this collection
+are only **1.4%** taller than lower-case, and the augmentation was resizing images by up to **±15%**.
+It was scrambling the size of a letter ten times harder than size actually varies between cases — so
+the one cue separating `C` from `c` was being destroyed on purpose. Thickening strokes with a 5×5
+kernel on a 64×64 image does the same to thin pen strokes. Dialled back inside the range a different
+hand would actually produce, augmentation helps again.
 
 On the Latin task the same change was worth 9.2 points (77.5% → 86.7%).
 
 ### From accuracy to a product decision
 
-Per-character accuracy is the wrong number to ship on. A record is six or so characters and every one must be right: at 93.1% per character, about 65% of records would be fully correct. So the question is not how often the model is right, but **whether it knows when it is not**.
+Per-character accuracy is the wrong number to ship on. A record is six or so characters and every one
+must be right, so the rate that matters is 0.931⁶ ≈ **65% of records fully correct**. So the question
+is not how often the model is right, but **whether it knows when it is not**.
 
-Measured on the 504 held-out characters:
+Measured on the 504 held-out characters — **cut from the printed collection template, not from
+ledger pages**. Keep that in mind: the next section is about what happened when the same thresholds
+met real paper.
 
 | Confidence threshold | Characters passed without review | Accuracy of those | Errors let through |
 | --- | --- | --- | --- |
@@ -145,7 +187,9 @@ Measured on the 504 held-out characters:
 | **0.80** | **56.2%** | **99.7%** | **1** |
 | 0.90 | 36.9% | 100.0% | 0 |
 
-At 0.80 the amount of checking a person has to do halves, and roughly one error in 290 gets past. Zero errors above 0.90 is measured on 168 characters, which supports an error rate below about 2% — not a claim of zero.
+At 0.80 the amount of checking a person has to do halves, and roughly one error in 290 gets past. The
+zero above 0.90 is zero out of 168 characters — **too few to claim there are no errors**, only enough
+to say they are rare. It is written here as 168 rather than 100% for that reason.
 
 This settles the interface: not *which rows can be skipped* — requiring all six characters of a row to clear 0.80 would still send 97% of rows to a person — but **which characters within each row need a second look**. The reviewer sees the whole row with two or three characters highlighted.
 
@@ -158,13 +202,18 @@ honest again:
 
 | Threshold | Cells passed | Accuracy of those |
 | --- | --- | --- |
-| 0.5 | 78% | 92.3% |
-| 0.8 | 37% | 98.1% |
-| **0.888** | **21%** | **100%** |
+| 0.5 | 77% | 91.7% |
+| 0.8 | 38% | 98.1% |
+| **0.9** | **19%** | **100%** |
 
 A confidence number that is never wrong about being confident is worth more than a higher average. The
 number measured on clean template cells was not transferable; it had to be re-measured where the system
 actually runs.
+
+**And it has to be re-measured again on messier paper, where it is worse.** On pages written the way
+the ledger is really kept, 0.9 passes 28% of cells at 92.0% — **no threshold reaches zero errors
+there**. A handful of wrong readings still come back at full confidence. So the slider in the interface
+chooses how much checking a person does; it does not promise that what passes is right.
 
 ---
 
@@ -202,6 +251,21 @@ Vocabularies are kept *narrow*, not *complete*. One unit was on the rate card bu
 24 pages of ledger; removing it gained **20 correct cells**, because every extra candidate is one more
 thing a wrong reading can be attracted to.
 
+Narrow is not the same as short, though, and the rate card is not only a price list. Asked whether a
+product the workshop had stopped making could come off the card, I measured it: removing that one line
+**cost 0.8 points**. Its price was a number that appears on old ledger pages, and deleting the line
+deleted that number from the price vocabulary, so those cells could no longer be read. Dropping a
+product from the *recognition* costs nothing and happens automatically; dropping its row from the rate
+card is a different action with a different price.
+
+The ledger also exists in English, and that path runs through the same vocabulary. The product codes
+(`MAT`, `SNOW`, `DOG`) come from a column of the rate card rather than being written into the code,
+and an English code is translated back to the Chinese product **at the point it is read** — everything
+downstream, pricing included, only ever sees one language. Which language a page is in is decided by
+reading a few product cells both ways and counting how many land on a real product; the two
+recognisers' confidence scores are not comparable to each other, so counting is the only honest
+comparison available.
+
 ### Refusing to guess
 
 A size that appears on the ledger but is absent from the rate card is marked `seen`: it goes **into the
@@ -220,9 +284,55 @@ The same principle runs through the rest:
   is a question for the workshop, not something to resolve by picking one.
 - A product whose characters the model lacks is dropped from the candidate list automatically.
 - A date is left blank rather than invented when the month reads as `96`.
-- The layout detector — the ledger comes in two formats — is right on 14 of 17 pages, **refuses on 3,
-  and is wrong on none**. Deciding by which parse reads more like a ledger beats deciding by geometry,
-  which managed 9 of 17: both column counts look equally plausible on the paper.
+- The layout detector refuses rather than guesses, and says *which* kind of doubt it has — see below.
+
+### Which ledger is this? Read the heading, don't guess the contents
+
+The ledger comes in three layouts: a product sheet, the same sheet without the price column, and a
+colour sheet where the product is written on the notebook's cover rather than in every row.
+
+My first detector parsed the page once per layout and kept whichever parse read most like a ledger.
+It worked, but it was answering a question it could not answer: when a parse reads badly, that might
+mean the layout is wrong, or it might mean the handwriting is hard. On 24 template pages it decided 17
+and asked about 7 — and **it accepted two pages from the old free-form notebooks as though they were
+this format**, which is the worst outcome available: a page it cannot read, read anyway, producing a
+table of plausible numbers.
+
+The layout is written on the paper. The heading row says `MONTH DAY ITEM SIZE QTY PRICE`. Reading that
+is handwriting recognition, not template matching — the workshop rules the sheets and copies the
+headings by hand — but it is eight known words, and the Latin model was trained on handwriting.
+
+Two details matter:
+
+- **Compare the whole row at once, not cell by cell.** Asking "which word is this cell?" lets one badly
+  read cell sink the page: `COLOR` came back as `EOR`, three edits from any word, and the nearest-match
+  step correctly refused to fix it. Scored as a row against each layout's headings, no single cell has
+  to be read correctly.
+- **Divide by the longer of the two strings**, not by the heading's length. Capping it there makes
+  extra letters free, so merging two columns into one costs nothing and a five-column reading of a
+  six-column page wins.
+
+And it reports two different kinds of doubt, because they have different answers:
+
+| Match | Verdict | What the person is asked |
+| --- | --- | --- |
+| ≥ 0.40 | this layout | — |
+| 0.18 – 0.40 | can't tell which ledger | "Which of these is it?" — a question they can answer |
+| < 0.18 | not one of these sheets at all | "Copy it onto a template page first" |
+
+Before, both cases got the same question. Someone holding an old free-form notebook was asked whether
+it had five columns or six — a question with no right answer, where answering it anyway produced
+nonsense.
+
+On nine pages it is **right on eight, wrong on none, and asks about one**. On 21 pages from the old
+notebooks it accepts **none**: the highest any of them scores is 0.208, against a 0.40 bar. Thirteen of
+those were held back and only run after the thresholds were fixed, so they are not what the thresholds
+were fitted to.
+
+The remaining page is a reminder of what this does not fix: it is photographed at an angle, and its
+left-hand rule slants 110px from top to bottom, so no single x describes it. Correcting perspective was
+tried, measured, and reverted — it rescued that page and cost another one two rows, and losing two rows
+quietly is worse than refusing a page loudly.
 
 ### Knowing when the photograph is too bad to read
 
@@ -261,6 +371,79 @@ break on my handwriting:
 The rule that came out of it: **any parameter written as a ratio deserves the question "does this
 denominator vary between people?"**
 
+I then made the same mistake twice more, in places I had not thought to look.
+
+The curved-paper lesson was learned about *horizontal* rules only. The vertical ones curve just as
+much — measured at 14–28px of sideways drift down a page, the same order as the 20–30px that had
+broken the horizontal ones. Two separate pieces of code were still sweeping the full height in one
+straight line. One of them was failing to find the rules at all, and falling back to splitting columns
+at the widest gaps: **46% of template pages were taking that fallback, on paper with the rules clearly
+drawn.** The other was failing to subtract them, which is worse than it sounds — an unsubtracted rule
+does not stay a rule, it becomes a tall thin "character", and 48 of them on one page dragged the
+page's median character height from 34px down to 28px. That median is what decides which ink counts as
+writing, so rows, columns and characters all shifted together, and nothing reported anything.
+
+Worse, that kernel was scaled by the height of the table — so the denser the ledger, the taller the
+table, the longer the kernel. **The scaling ran in the wrong direction**: denser pages drift more, and
+were getting a blunter tool. It is now scaled by the height of the writing on that page.
+
+And the photo-quality gate turned out to be measuring the upload rather than the image the pipeline
+reads. Laplacian variance moves with resolution: the same page scores 43.4 at 4000×3000 and 206.3 at
+1600×1200, and the threshold had been calibrated at the smaller size. The gate was asking how many
+megapixels the phone had. It now scales the image first, so a photograph is judged the way the
+calibration judged one.
+
+### A fallback hides the thing it protects you from
+
+The three faults above have the same shape, and it is not the one I expected. Each was a place where,
+faced with something uncertain, I had added a fallback or a threshold instead of finding the signal
+that was actually on the paper. The fallback keeps the system running — and that is exactly why none
+of them reported anything. Half the pages silently took the gap-splitting path; the table's width was
+silently cut short by a missed rule; rules stayed in the image and were silently counted as writing.
+Three faults, no errors raised, for months.
+
+It is a tempting way to work because a threshold always produces a number and always looks like
+progress. What it often means is that I had not worked out what to look at. The rules were drawn on
+the paper the whole time; the column headings were printed on the page the whole time; the table's
+edges were measurable from the horizontal rules the whole time.
+
+I do not think the conclusion is "never add a fallback" — several here are load-bearing, and one I
+tried to tighten cost a page a row and had to go back. It is that a fallback should be **visible**
+when it fires, so "it still works" and "it works the way I think" stay distinguishable.
+
+### Nothing that affects pay happens silently
+
+A crossed-out row means the work was cancelled and is not paid. Detecting the crossing-out is a
+hand-drawn line found among handwriting, so it will sometimes be wrong — and the original code
+treated a detected crossing-out as settled and skipped review entirely. A false positive there is
+somebody who did the work and quietly got less money, with nothing on screen to notice.
+
+Voided rows now always go to a person. The cost of a false positive drops from a wrong wage to one
+more row to glance at. The same reasoning put dates into review: a date is the field that decides
+which pay period a row belongs to, so a month misread by one digit moves the work into a period where
+nobody is looking for it. On three pages that change caught 22 wrong dates and missed none, at the
+cost of five correct dates flagged.
+
+A related one: a blank cell means "same as the row above", and filling it in used to copy the value
+and leave the blank cell's confidence behind — and a blank reads as *certain*, because the model is
+sure there is nothing there. So one uncertain date was copied down three rows and arrived as certainty.
+A carried value is now no more confident than the cell it came from.
+
+### Constraints can manufacture certainty
+
+Months only run to 1–12, and the recogniser did not know that: a page with `11` in every row came back
+with `19`, `17`, `61`, `5`. Restricting the allowed digits by position — a two-digit month starts with
+`1` — took the errors on one page from seven to three.
+
+But the probabilities are renormalised *after* the restriction. If the first digit is only allowed to
+be `1`, it comes back at confidence 1.0 whatever is written on the paper. An invalid month like `96`
+used to be caught by the date assembler and sent to a person; constrained, it becomes `10` — valid,
+confident, and wrong. **The constraint replaced a visible failure with a convincing error.**
+
+The fix is to read the cell a second time without the restriction. If the model's own first choice is
+not a possible value, that disagreement is itself the evidence, and the confidence is capped low. Those
+cells now go to review rather than passing as certain.
+
 ### Things that did not work
 
 Reported because they cost real time and the negative results are the useful part.
@@ -293,8 +476,8 @@ licensed contains digits only.
   measurement of an unseen writer on a real page.
 - **Two seeds before reporting any improvement.** Seed spread on the end-to-end score is about 1.1
   points; anything smaller is not a result.
-- Pages written in a deliberately messy style — crossings-out, cramped rows — score 60.2% against the
-  84.5% above. **How** someone writes matters as much as **who**.
+- Pages written in a deliberately messy style — crossings-out, cramped rows — score 69.1% against the
+  85.1% above. **How** someone writes matters as much as **who**.
 
 ---
 
@@ -304,19 +487,22 @@ licensed contains digits only.
 - Both extraction pipelines, on all 125 sheets
 - Both trained models, reproducible from the committed checkpoints
 - The evaluation and quality-control tooling
-- The web interface: settings, scanning, review, settlement history, CSV export, responsive layout
-
-**Done since:** real-page segmentation, the rules layer, the rate table, a photo-quality gate and an
-HTTP service — all described in the sections below.
+- Real-page segmentation, the rules layer, the rate table, the photo-quality gate
+- The HTTP service and the web interface, wired together: a photograph uploaded in the browser is read
+  by `e2e/api.py` and comes back as rows to review
+- Recognition runs on **onnxruntime, 67MB** — the exported model needs no torch, so the service fits a
+  free instance. The two backends were compared on 261 crops cut from real pages: no character differs
+  and no field crosses the review threshold
 
 **Not done:**
-- **The web interface still runs on mock data.** The service exists (`e2e/api.py`) and returns the
-  shape the interface already expects; they are not yet wired together.
 - **Not validated in production.** The ledger format is not in daily use at the workshop yet. Every
-  page measured so far was written to order, which is not the same thing.
-- Two sizes that appear nine times in the ledgers are missing from the rate card, and written prices
-  disagree with the card on 21 rows. Both are open questions with the workshop; the system refuses to
-  price those rows until they are settled.
+  page measured so far was written to order, which is not the same thing — and a page total is still
+  wrong until a person has worked the review queue.
+- Written prices disagree with the rate card on 21 rows. An old price or a copying mistake is a
+  question for the workshop; the system refuses to price those rows until it is settled. *(The two
+  missing sizes that were listed here turned out not to exist — a transcription slip, now corrected in
+  the rate card.)*
+- A page photographed at an angle is refused. Deskewing takes out rotation, not perspective.
 - Case cannot be recovered from isolated cells, because writers fill the box whatever the case. It
   needs line context.
 
@@ -324,7 +510,15 @@ HTTP service — all described in the sections below.
 
 ## Why train a model instead of calling a cloud API
 
-For a product shipping tomorrow, benchmarking against a hosted document-understanding API would be the right first move, and using it if it won. Two reasons this one is trained here anyway: the character set is closed at 36 classes, so a small model runs offline on cheap hardware in a workshop with poor connectivity; and building the pipeline end to end — collection, labelling, training, evaluation — was the point.
+For a product shipping tomorrow, benchmarking against a hosted document-understanding API would be the
+right first move, and using it if it won. Two reasons this one is trained here anyway: the character
+set is closed at 41 classes, so a small model runs offline on cheap hardware in a workshop with poor
+connectivity; and building the pipeline end to end — collection, labelling, training, evaluation — was
+the point.
+
+That first reason only became true when the model was exported to ONNX. 292k parameters and 1.2MB of
+weights had been dragging 1170MB of torch behind them, which does not fit on the cheap hardware the
+sentence claims. Under onnxruntime the whole runtime is 67MB and starts in a tenth of a second.
 
 The parts that would not change either way are the rules layer and the review workflow. Those have to be built regardless of what reads the characters.
 
@@ -340,6 +534,8 @@ pt/bin/               the character model
   dataset.py          writer-grouped splits, preprocessing, augmentation
   train.py            training and per-writer evaluation
   train_extended.py   adding classes the template never collected
+  export_onnx.py      .pt -> .onnx, so the service needs no torch
+  verify_onnx.py      both backends over real crops: same characters, same confidences
   contact_sheet.py    QC: every sample of a class in one row
   outliers.py         QC: crops far from their class median
 pt/runs/              trained checkpoints and the result of every run
@@ -359,7 +555,8 @@ e2e/                  photograph -> records -> wages
 truth/                evaluation: per-column accuracy, robustness curves, risk-coverage,
                       vocabulary self-checks  (ground truth not published — see truth/README.md)
 spec/                 the ledger format sheets, and the collection-sheet generator
-web/                  React + TypeScript interface (still on mock data)
+demo/build_demo.py    runs the pipeline over three pages and freezes the result for the static demo
+web/                  React + TypeScript interface, talking to the service
 template/             the A4 collection template
 qa/                   contact sheets for the collected data
 ```
@@ -368,17 +565,26 @@ qa/                   contact sheets for the collected data
 
 ```bash
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r pt/requirements.txt
 
-# read a photograph and settle it
-cd e2e && uvicorn api:app --reload --port 8077
+# just run it — 70MB of dependencies, no torch, no GPU
+pip install -r requirements.txt
+uvicorn api:app --app-dir e2e --port 8077
 curl -F "file=@page.jpg" "localhost:8077/api/scan?year=2026&periodMonth=7"
+
+# the interface
+cd web && npm ci && npm run dev
 
 # what the configuration asks for, and whether the model can deliver it
 python e2e/charcover.py
+```
 
-# retrain the character model
+Training, exporting and evaluating need torch as well:
+
+```bash
+pip install -r pt/requirements.txt
+
 python pt/bin/train.py --task zh --epochs 60 --mild --out pt/runs/zh.pt
+python pt/bin/export_onnx.py          # and then verify_onnx.py, before trusting it
 ```
 
 The 6,174 crops are not committed — they are 56MB of small images that nobody reads in a browser. They
