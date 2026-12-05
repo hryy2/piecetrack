@@ -195,6 +195,31 @@ def vcols(bw, y0, y1, K=6, cover=0.6, min_frac=0.22):
     return m
 
 
+def hspan(bw, ys, frac=0.6):
+    """横线的左右端点 -> 表格的横向范围。
+
+    教训:表格框的 x 原来只由**竖线**定(min(xs) 到 max(xs))。漏掉边上
+    一条竖线,框就悄悄短一截 —— 而后面每一步都在这个短框里自洽地跑完,
+    不报任何错。family 页上就这样:最右一条竖线没检出来,框的右边停在
+    PRICE 列左侧,于是「不写单价的五列账」完整地解释了这张**残缺的表**,
+    还比真正的六列版式分高。给它看半张纸,它当然答半张纸的答案。
+
+    横线横贯整张表,而且检得准(这些页上十几条),用它定横向范围更直接。
+    取各条线端点的中位数,不取极值:个别线会画出头或者没画到边。
+    """
+    if not ys: return None
+    L, R = [], []
+    for y in ys:
+        band = bw[max(0, y-2):y+3]
+        if band.size == 0: continue
+        col = band.max(0)
+        nz = np.flatnonzero(col > 0)
+        if len(nz) < bw.shape[1] * 0.3: continue      # 太短的不是横贯线
+        L.append(int(nz[0])); R.append(int(nz[-1]))
+    if len(L) < max(2, int(len(ys) * frac)): return None
+    return int(np.median(L)), int(np.median(R))
+
+
 def strip_lines(bw, box):
     """教训 7(最要命的一个):整张表格是**一个**连通域 ——
     横线竖线连成骨架,所有碰到线的字都被吸进去。被划掉那行的字贴着线,

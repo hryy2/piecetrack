@@ -9,7 +9,7 @@ import sys, os, json, numpy as np, cv2
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths import on_path, model as _model, out as _out; on_path()
-from grid import vcols, load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
+from grid import vcols, hspan, load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
 from cells import struck_rows, boxes, columns, columns_by_gaps, chars_in, chars_from, rows_of_page, pick_columns
 from recognise import Model, prep, snap
 
@@ -313,10 +313,58 @@ def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
         if d: conf = min(conf, 0.5)      # 纠正过的,置信度压下来让人复核
     return text, conf, len(chs)
 
-SCHEMAS = {
-    6: ["MONTH","DAY","ITEM","SIZE","QTY","PRICE"],   # 产品账
-    5: ["MONTH","DAY","QTY","UNIT","COLOR"],          # 颜色账
+# ---------------------------------------------------------------- 版式
+#
+# 一本账 = 一串列名。**按名字记,不按列数记。**
+#
+# 原来这张表是拿列数当键的(`{6: [...], 5: [...]}`),那等于断言「列数能决定
+# 是哪本账」。它撑不住:Tilly 写的第三张英文页去掉了 PRICE 列,于是有了
+# 第二本五列的账 —— 和颜色账列数相同、列名完全不同。按列数记,这两本撞在
+# 一起,键只能留一个;按列名记,它们天然分得开。
+#
+# (这也正是她先前问的那句:「同样 5 列、表头内容不一样,是不是就不行了」。
+#  数列数只知道「5」;读列名知道是哪一本。)
+#
+# 加一本新账,就在这儿加一行:只要列名都在 FIELD_WORDS 里,
+# 识别、判版式、查价、结算全都跟着走,别处一行不用改。
+LAYOUTS = {
+    "product": {
+        "cols": ["MONTH", "DAY", "ITEM", "SIZE", "QTY", "PRICE"],
+        "zh": "产品账", "en": "Product ledger",
+        "zh_note": "月 日 品类 规格 数量 单价",
+        "en_note": "date, product, size, quantity, rate",
+    },
+    # 同一本产品账,但不写单价。厂里现在的本子是写的,**建议继续写** ——
+    # 那个数不参与算钱(工钱一律查工价表),它是**校验位**:
+    # 账上写 6、表里 L 是 4,对不上就转人工。去掉它,品类和规格读错了
+    # 就没有任何东西接得住,工钱会悄悄算错。
+    # 但人实际写成什么样,就得读得出什么样 —— 支持不等于推荐。
+    "product_norate": {
+        "cols": ["MONTH", "DAY", "ITEM", "SIZE", "QTY"],
+        "zh": "产品账(不写单价)", "en": "Product ledger (no rate)",
+        "zh_note": "月 日 品类 规格 数量",
+        "en_note": "date, product, size, quantity",
+    },
+    "colour": {
+        "cols": ["MONTH", "DAY", "QTY", "UNIT", "COLOR"],
+        "zh": "颜色账", "en": "Colour ledger",
+        "zh_note": "月 日 数量 单位 颜色;整本一个品类,行里不写",
+        "en_note": "date, quantity, unit, colour",
+    },
 }
+
+
+def layout_name(cols):
+    """这串列名是哪本账。认不出来返回 None。"""
+    for k, v in LAYOUTS.items():
+        if v["cols"] == list(cols): return k
+    return None
+
+
+def layout_label(key, lang="zh"):
+    v = LAYOUTS.get(key)
+    if not v: return key
+    return v["en"] if lang == "en" else v["zh"]
 
 # ---------------------------------------------------------------- 表头判版式
 #
@@ -350,11 +398,12 @@ SPEC["HEADER"] = ("en", _chars(FIELD_WORDS), None)
 # 模板页 0.17~0.83。只在 0.17 擦了一下,中间那段留给「拿不准」。
 HEADER_MIN  = 0.40    # 到这条线就定版式
 # 0.30 -> 0.40:Tilly 写的第三张英文页去掉了 PRICE 列(五列的产品账),
-# 它不在 SCHEMAS 里,本该被拒,却以 0.33 擦着 0.30 过线、被当成六列账读。
+# 那时它还不在版式表里,本该被拒,却以 0.33 擦着 0.30 过线、被当成六列账读。
 # 已知判对的页最低 0.50(fam3),所以抬到 0.40 不伤它们。
 # 这不是调参调出来的 —— 是出现了第三种版式,而阈值本来就只挡得住
 # 「像」和「不像」,挡不住「像另一本我们还不认识的账」。真正的解法是
-# 把那本账也教给它(见 SCHEMAS 上方的说明),阈值只是在那之前别出错。
+# 真正的解法是把那本账教给它 —— 已经教了(LAYOUTS 里的 product_norate),
+# 阈值只是在那之前别出错。
 HEADER_SHEET = 0.18   # 低于这条线:这压根不是模板纸,别问人「哪本账」—— 他答不上来
 
 
@@ -372,11 +421,19 @@ def _header_score(cells, words):
 
     按**字母总数**归一,不按格数 —— 这样 MONTH 读错三个字母的代价
     比 DAY 读错三个字母大,本来就该这样。
+
+    每格的分母取「列名」和「读出来那串」里较长的那个。原来是封顶在列名长度,
+    于是**格子里多出来的字母几乎不要钱**:六列的表被切成五列、QTY 和 PRICE
+    并进一格读成 QTYPRICE,对上 QTY 的代价和完全读不出来一样 ——
+    family 页因此把「不写单价的产品账」判到 0.89,压过了真正的六列版式。
+    少读一列是漏掉信息,多并一列是**把两列的内容当成一列**,后者更糟,
+    不能更便宜。
     """
-    tot = sum(len(w) for w in words)
+    if not words: return 0.0
+    tot = sum(max(len(w), len(c)) for c, w in zip(cells, words))
     if not tot: return 0.0
-    err = sum(min(_lev(c, w), len(w)) for c, w in zip(cells, words))
-    return 1.0 - err / tot
+    err = sum(_lev(c, w) for c, w in zip(cells, words))
+    return max(0.0, 1.0 - err / tot)
 
 
 def read_header(path, img=None):
@@ -404,14 +461,26 @@ def read_header(path, img=None):
     wide = (0, box[1], W, box[3])
     clean, hys = strip_lines(bw, wide)
     bxs = boxes(clean, wide)
+    # 框的横向范围改由**横线**定 —— 漏一条竖线就会把框截短,而后面每一步
+    # 都在短框里自洽地跑完,不报错。见 hspan 的注释。
+    sp = hspan(bw, hys)
+    if sp: box = (sp[0], box[1], sp[1], box[3])
     rows_all, _ = rows_of_page(hys, bxs, wide)
     if not rows_all: return 0.0, None, []
     page_h = char_height(bxs)
     best = (0.0, None, [])
-    for n, words in SCHEMAS.items():
+    for key, spec in LAYOUTS.items():
+        words = spec["cols"]; n = len(words)
         use_xs = xs_seg if len(xs_seg) == n + 1 else xs
         cols, _how = pick_columns(use_xs, bxs, wide, n)
         if not cols or len(cols) != n: continue
+        # 选中的列必须盖住**整张表**。
+        # 不要这一条的话,五列的切法可以只圈住六列表格的前五列,把 PRICE
+        # 整列扔在外面不算 —— 前五个词于是读得漂漂亮亮,family 页上
+        # 「不写单价的产品账」拿到 0.89,高过真正的六列版式。
+        # 一个版式要是只解释了半张纸,它就没有解释这张纸。
+        span_tol = max(12, int((box[2] - box[0]) * 0.06))
+        if cols[0][0] > box[0] + span_tol or cols[-1][1] < box[2] - span_tol: continue
         # 表头字母可能比数据格里的字小,两档都试,让分数去选
         for frac in (0.45, 0.25):
             minh = page_h * frac
@@ -424,7 +493,7 @@ def read_header(path, img=None):
             got = [read_cell(gray, clean, (ca, y0, cb, y1), "HEADER", bxs, minh=minh)[0] or ""
                    for (ca, cb) in cols]
             sc = _header_score(got, words)
-            if sc > best[0]: best = (sc, n, got)
+            if sc > best[0]: best = (sc, key, got)
     return best
 
 def _fit(recs, schema):
@@ -478,10 +547,10 @@ def detect_schema(path, img=None):
     吻合度要带出去:调用方据此分辨「这不是模板纸」和「拿不准是哪本」,
     不用把最贵的那一步再跑一遍。
     """
-    sc, n, got = read_header(path, img=img)
+    sc, key, got = read_header(path, img=img)
     seen = "|".join(g or "?" for g in got) if got else "(没读出表头)"
     if sc >= HEADER_MIN:
-        return SCHEMAS[n], f"表头读作 {seen}(吻合度 {sc:.2f})", sc
+        return LAYOUTS[key]["cols"], f"{layout_label(key)} · 表头读作 {seen}(吻合度 {sc:.2f})", sc
     if sc < HEADER_SHEET:
         # 这张纸上压根没有我们那一行列名。别问人「这是哪本账」——
         # 他拿着的要么是旧账本、要么是随手拍的别的东西,这个问题他答不上来,

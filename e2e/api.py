@@ -80,12 +80,12 @@ async def read(file: UploadFile = File(...), schema: str | None = None):
 
     if schema:
         cols = [c.strip().upper() for c in schema.split(",")]
-        sch, how = (cols, "调用方指定") if len(cols) in P.SCHEMAS else (None, "指定的列数不认识")
+        sch, how = (cols, "调用方指定") if P.layout_name(cols) else (None, "指定的列名不认识")
     else:
         sch, how, hsc = P.detect_schema(None, img=img)
     if sch is None:
         return {"状态": "ask_schema", "照片": q, "说明": how,
-                "可选": {str(n): v for n, v in P.SCHEMAS.items()}}
+                "可选": {k: v["cols"] for k, v in P.LAYOUTS.items()}}
 
     recs, err = P.parse_page(None, sch, img=img)
     if err:
@@ -112,13 +112,16 @@ async def read(file: UploadFile = File(...), schema: str | None = None):
 # ---------- 前端 initialData.ts 那套形状 ----------
 
 @app.get("/api/config")
-def config(schema: str = "6", lang: str = "zh"):
+def config(schema: str = "product", lang: str = "zh"):
     """前端启动时拿这个:字段定义 + 工价表 + 币种。
     **字段定义由后端生成**,两本账字段不同,写死在前端就得改代码。"""
-    n = 6 if str(schema).startswith("6") else 5
+    # 按**版式名**取,不按列数 —— 两本五列的账(颜色账、不写单价的产品账)
+    # 列数相同,列数当键就分不开了。
+    key = schema if schema in P.LAYOUTS else "product"
     return {"currency": {"code": "CNY", "symbol": "¥", "decimals": 2},
             "dateFormat": "DD/MM",
-            "fieldDefinitions": adapter.field_defs(P.SCHEMAS[n], lang),
+            "fieldDefinitions": adapter.field_defs(P.LAYOUTS[key]["cols"], lang),
+            "layout": {"key": key, "label": P.layout_label(key, lang)},
             "rateTable": adapter.rate_table(lang),
             "rateKeyNote": ("工价的键两本账不一样:产品账 = 品类 × 规格,"
                             "颜色账 = 单位。RateEntry.unit 槽位装的是"
@@ -138,8 +141,9 @@ async def scan(file: UploadFile = File(...), workerId: str = "w_unknown",
                item: str = "", lang: str = "zh", schema: str | None = None):
     """上传一页 -> 前端的 ScannedPage。
 
-    四种结局前端要分开处理,状态在顶层 `status`:
-      retake / ask_schema / failed / ok
+    五种结局前端要分开处理,状态在顶层 `status`:
+      retake / not_a_sheet / ask_schema / failed / ok
+    其中四种是**拒绝给出数字**,不是出错 —— 读不准就不报数。
     `ok` 的时候 `page` 才有值。"""
     t0 = time.time()
     raw = await file.read()
@@ -152,8 +156,10 @@ async def scan(file: UploadFile = File(...), workerId: str = "w_unknown",
                 "message": "照片不够清楚,换一张。" + ";".join(q["建议"])}
 
     if schema:
-        n = 6 if str(schema).startswith("6") else 5
-        sch, how = P.SCHEMAS[n], "调用方指定"
+        if schema not in P.LAYOUTS:
+            return {"status": "failed", "photo": q,
+                    "message": f"不认识的版式 {schema!r}"}
+        sch, how = P.LAYOUTS[schema]["cols"], "调用方指定"
     else:
         sch, how, hsc = P.detect_schema(None, img=img)
     if sch is None:
@@ -163,7 +169,14 @@ async def scan(file: UploadFile = File(...), workerId: str = "w_unknown",
         if hsc < P.HEADER_SHEET:
             return {"status": "not_a_sheet", "photo": q, "message": how}
         return {"status": "ask_schema", "photo": q, "message": how,
-                "options": {str(k): v for k, v in P.SCHEMAS.items()}}
+                # 给人看的是**账本的名字**,不是列数。拿着本子的人脑子里是
+                # 「记颜色那本」「记防潮垫那本」,不是「五列还是六列」 ——
+                # 让他数格子,是在让他替机器干活。
+                "options": [{"key": k,
+                             "label": P.layout_label(k, lang),
+                             "note": v.get(f"{lang}_note", v.get("zh_note", "")),
+                             "columns": v["cols"]}
+                            for k, v in P.LAYOUTS.items()]}
 
     recs, err = P.parse_page(None, sch, img=img)
     if err:
@@ -191,4 +204,6 @@ async def scan(file: UploadFile = File(...), workerId: str = "w_unknown",
         year=year, period_month=periodMonth or None, page_item=item, lang=lang)
     return {"status": "ok", "photo": q, "layout": how,
             "fieldDefinitions": adapter.field_defs(sch, lang),
+            "layout": {"key": P.layout_name(sch),
+                       "label": P.layout_label(P.layout_name(sch), lang)},
             "page": page_obj, "elapsedSec": round(time.time() - t0, 2)}
