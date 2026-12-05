@@ -31,6 +31,28 @@ export const HomeView: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden bg-[var(--surface-page)]">
+      {/* 演示站的说明。
+          必须有:屏幕上的工钱是识别器**独自**跑出来的,一页都还没人复核过,
+          而实测它独自跑出来的总数**没有一页是对的**。不写这句,这一屏就在
+          暗示它能自动结算 —— 那正好是这个项目一路在反对的事。 */}
+      {import.meta.env.VITE_DEMO === '1' && (
+        <div className="px-4 md:px-8 pt-4">
+          <div className="max-w-5xl mx-auto rounded-lg border border-neutral-200 bg-white px-4 py-3">
+            <p className="text-sm font-semibold text-neutral-900">
+              Demo — three real ledger pages, read by the pipeline, nothing reviewed yet
+            </p>
+            <p className="text-xs text-neutral-600 leading-relaxed mt-1">
+              The totals below are what the recogniser produced on its own. They are not
+              right: on pages like these it reads about 69% of fields correctly, so a page
+              total is wrong until someone works the queue. What it is good at is saying
+              <em> which</em> fields to look at — open{' '}
+              <span className="font-semibold">Review</span> to see them highlighted against
+              the photograph. Wages use the example rate card, not the workshop's.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Top Header */}
       <header className="px-4 md:px-8 pt-5 md:pt-8 pb-5 md:pb-6 border-b border-neutral-200/70 bg-white">
         <div className="max-w-5xl mx-auto">

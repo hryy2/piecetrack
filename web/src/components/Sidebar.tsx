@@ -34,6 +34,14 @@ function useServiceState(): ServiceState {
 
 const ServiceFooter: React.FC = () => {
   const s = useServiceState();
+  // 静态演示站本来就没有后端 —— 那不是故障,说成「服务连不上」是误导。
+  if (import.meta.env.VITE_DEMO === '1')
+    return (
+      <p className="px-3 py-1 text-[11px] text-neutral-500 leading-snug">
+        Static demo. These pages were read by the real pipeline in advance;
+        wages use the example rate card.
+      </p>
+    );
   if (s.kind === 'checking')
     return <p className="px-3 py-1 text-[11px] text-neutral-300">Checking service…</p>;
   if (s.kind === 'down')

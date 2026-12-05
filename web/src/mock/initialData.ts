@@ -8,6 +8,16 @@ import {
   ScannedPage,
   WorkerProfile,
 } from '../types';
+import { demoScannedPages } from './demoPages';
+
+/** 演示站的页:**真流水线跑出来的**,只是提前跑好存成了文件。
+ *
+ *  `npm run build:demo` 时 VITE_DEMO=1,首页就加载这三页;平常开发不受影响,
+ *  还是连本地服务。生成办法见 demo/build_demo.py —— 金额按示例工价表算,
+ *  而且只收没有单价列的颜色账:产品账的照片第六列写着真工价,
+ *  **贴到公网等于把厂里的工价表发出去**。
+ */
+const demoMode = import.meta.env.VITE_DEMO === '1';
 
 export const initialCurrency: CurrencyConfig = {
   code: 'CNY',
@@ -17,14 +27,13 @@ export const initialCurrency: CurrencyConfig = {
 
 export const initialDateFormat: DateFormat = 'DD/MM';
 
-export const initialPeriod: PeriodConfig = {
-  cadence: 'monthly',
-  monthName: 'August',
-  year: 2026,
-  startDate: '2026-08-01',
-  endDate: '2026-08-31',
-  dueDate: '10 Aug 2026',
-};
+// 演示那三页纸上写的都是 3 月,周期要对上:账页只写月和日,年份从周期来,
+// 对不上的话跨年规则会把整页推到去年(demo/build_demo.py 里也是这个月份)。
+export const initialPeriod: PeriodConfig = demoMode
+  ? { cadence: 'monthly', monthName: 'March', year: 2026,
+      startDate: '2026-03-01', endDate: '2026-03-31', dueDate: '10 Apr 2026' }
+  : { cadence: 'monthly', monthName: 'August', year: 2026,
+      startDate: '2026-08-01', endDate: '2026-08-31', dueDate: '10 Aug 2026' };
 
 export const initialFieldDefinitions: FieldDefinition[] = [
   {
@@ -157,7 +166,7 @@ export const initialRateTable: RateEntry[] = [
  *
  * 真要看识别效果,扫一张账本页 —— 那才是模型的输出。
  */
-export const initialScannedPages: ScannedPage[] = [
+export const initialScannedPages: ScannedPage[] = demoMode ? demoScannedPages : [
   {
     pageId: 'p_sample',
     workerId: 'w_a',
