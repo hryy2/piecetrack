@@ -206,7 +206,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    */
   useEffect(() => {
     let cancelled = false;
-    getConfig('6', 'en')
+    getConfig('product', 'en')
       .then(cfg => { if (!cancelled) setRateTable(toRateEntries(cfg)); })
       .catch(() => { /* 服务没起:留着示例表,ScanStatusNotice 会告诉用户连不上 */ });
     return () => { cancelled = true; };

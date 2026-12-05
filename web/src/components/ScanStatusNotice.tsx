@@ -24,15 +24,13 @@ export type ScanNotice =
 interface Props {
   notice: ScanNotice;
   /** Re-run the scan telling the service which ledger format this is. */
-  onPickSchema?: (schema: '5' | '6') => void;
+  onPickSchema?: (schema: string) => void;
   onDismiss: () => void;
 }
 
-const SCHEMA_LABEL: Record<string, string> = {
-  '6': 'Product ledger — date, product, size, quantity, rate',
-  '5': 'Colour ledger — date, quantity, unit, colour',
-};
-
+// 账本的名字和它记什么,现在由服务端随选项一起发过来 ——
+// 前端不再自己留一份对照表。留一份,工价表一加账本它就过时,
+// 而且是**悄悄**过时:界面照样显示,只是少一个选项。
 export const ScanStatusNotice: React.FC<Props> = ({ notice, onPickSchema, onDismiss }) => {
   if (notice.kind === 'offline') {
     return (
@@ -87,14 +85,16 @@ export const ScanStatusNotice: React.FC<Props> = ({ notice, onPickSchema, onDism
              onDismiss={onDismiss}>
         <p>The service would not guess rather than risk reading the page as the wrong format.</p>
         <div className="mt-2.5 flex flex-col gap-1.5">
-          {Object.keys(r.options).map(k => (
+          {r.options.map(o => (
             <button
-              key={k}
-              onClick={() => onPickSchema?.(k as '5' | '6')}
+              key={o.key}
+              onClick={() => onPickSchema?.(o.key)}
               className="text-left text-xs px-3 py-2 rounded-lg border border-neutral-300 hover:border-[var(--brand-600)] hover:bg-[var(--brand-600)]/5 transition-colors"
             >
-              <span className="font-semibold">{k} columns</span>
-              <span className="block text-neutral-500 mt-0.5">{SCHEMA_LABEL[k] ?? r.options[k].join(' · ')}</span>
+              {/* 账本的名字在前,列数退到后面。拿着本子的人认得「记颜色那本」,
+                  不认得「五列」—— 让他数格子是在让他替机器干活。 */}
+              <span className="font-semibold">{o.label}</span>
+              <span className="block text-neutral-500 mt-0.5">{o.note}</span>
             </button>
           ))}
         </div>

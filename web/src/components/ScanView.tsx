@@ -129,7 +129,7 @@ export const ScanView: React.FC = () => {
    * cannot stand behind. Only `ok` creates a page; the rest put a notice on screen and
    * leave the file selected so the person can retry or answer a question.
    */
-  const runScan = async (schema?: '5' | '6') => {
+  const runScan = async (schema?: string) => {
     if (!selectedWorkerId || !selectedFile) return;
     const worker = activeWorkers.find(w => w.id === selectedWorkerId);
     setNotice(null);

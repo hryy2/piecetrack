@@ -39,8 +39,15 @@ export interface ServerPage {
   workerName: string;
   notebookLabel: string;
   imageUrl: string;
-  /** Which ledger this page is: 6 = product ledger, 5 = colour ledger. */
-  schema?: 5 | 6;
+  /**
+   * Which ledger this page is, by name.
+   *
+   * It used to be a column count. Two of the ledgers have five columns -
+   * the colour one, and a product one written without its rate column -
+   * so a count cannot tell them apart. Their column names can.
+   */
+  layout?: { key: string; label: string };
+  layoutColumns?: string[];
   status: 'flagged' | 'approved';
   scannedAt: string;
   rows: ServerRow[];
@@ -51,11 +58,26 @@ export interface ServerPage {
   notice?: string | null;
 }
 
+export interface LedgerOption {
+  key: string;
+  /** What the workshop calls this book, in the requested language. */
+  label: string;
+  /** What it records, in a few words — so nobody has to count columns. */
+  note: string;
+  columns: string[];
+}
+
 export type ScanResult =
   /** Photograph is not good enough to read. Ask for another one; do not show numbers. */
   | { status: 'retake'; photo: PhotoQuality; message: string }
   /** Two ledger formats exist and the service will not guess which this is. */
-  | { status: 'ask_schema'; photo: PhotoQuality; message: string; options: Record<string, string[]> }
+  | {
+      status: 'ask_schema';
+      photo: PhotoQuality;
+      message: string;
+      /** Ledgers to choose between, named, with what each one records. */
+      options: LedgerOption[];
+    }
   /**
    * The first row does not read as either ledger's column names, so this is
    * probably not one of the printed sheets at all - an old free-form notebook,
@@ -82,8 +104,8 @@ export interface ScanOptions {
   year?: number;
   /** The pay period's month, so a December page filed in January gets last year. */
   periodMonth?: number;
-  /** '5' or '6'. Only after an ask_schema — otherwise let the service decide. */
-  schema?: '5' | '6';
+  /** A layout key such as 'product'. Only after an ask_schema — otherwise let the service decide. */
+  schema?: string;
   /** Page-level product, for the ledger that records colour but not product. */
   item?: string;
   lang?: 'zh' | 'en';
@@ -137,7 +159,7 @@ export interface ServiceConfig {
  * Load this instead of shipping a second copy in the interface. Two rate tables drift,
  * and the one that drifts is the one nobody is looking at when wages come out wrong.
  */
-export async function getConfig(schema: '5' | '6' = '6', lang: 'zh' | 'en' = 'en'): Promise<ServiceConfig> {
+export async function getConfig(schema: string = 'product', lang: 'zh' | 'en' = 'en'): Promise<ServiceConfig> {
   const res = await fetch(`${API_BASE}/api/config?schema=${schema}&lang=${lang}`);
   if (!res.ok) throw new Error(`Config request failed: ${res.status}`);
   return (await res.json()) as ServiceConfig;
