@@ -232,6 +232,76 @@ def hspan(bw, ys, frac=0.6):
     return int(np.median(L)), int(np.median(R))
 
 
+def has_rule(bw, x, y0, y1, K=6, cover=0.55, tol=None, need=0.6):
+    """x 这个位置上**是不是真画了一条竖线**。
+
+    这和 vcols「满图找峰」是两回事:找峰要在上千列里让一条漂了二三十像素
+    的线自己冒出来,峰早被抹平了;**验一个已知位置**只要在它附近看一眼,
+    而且可以分段看,漂移不碍事。所以 vcols 漏掉的线,这里验得出来。
+
+    为什么需要它:`hspan` 量的是**横线的端点**,不是表格边框。纸拍得紧、
+    或者横线画出了画面,端点就落在图片边缘上 —— 那里什么也没有。
+    fam3 的 hspan 右端正好是 1199(图宽 1200),拿它当边框,整页列全挪了位,
+    QTY 吃进邻格的墨:56 读成 568、50 读成 5089。
+    **我把照片的边当成了纸的边。** 所以补边框之前,先问纸上有没有这条线。
+    """
+    H, W = bw.shape
+    if not (0 <= x < W) or y1 - y0 < 60: return False
+    tol = tol if tol is not None else max(6, int(W * 0.012))
+    a0, a1 = max(0, x - tol), min(W, x + tol + 1)
+    sh = max(30, (y1 - y0) // K)
+    hit = 0
+    for i in range(K):
+        a = y0 + i*sh
+        b = y0 + ((i+1)*sh if i < K-1 else (y1 - y0))
+        band = bw[a:b, a0:a1]
+        if band.size == 0 or b - a < 10: continue
+        if (band.sum(0) / 255.0).max() >= (b - a) * cover: hit += 1
+    return hit >= max(2, int(K * need))
+
+
+def anchor(xs, sp, minw, bw=None, y0=0, y1=0):
+    """竖线表的两端必须**就是**表格的左右边框。
+
+    边框由横线定(hspan),竖线由列投影找 —— 这是对同一样东西的**两次
+    独立测量**。一次漏了、一次多了,另一次还在。原来只有一次,结果:
+
+      * `real5/1.jpg`:最左那条边框没检出来,六列的页只拿到 6 条线。
+        于是 MONTH 整列落到了第二格,表头读成
+        `['II','MONTH','MY','TEMSIZ','T','']`,吻合度 0.107 —— 看起来
+        像「这不是模板纸」,其实纸没问题,是**线数错了一条**。
+      * `real5/2.jpg`:右边框附近多出一条(1143 和 1173 只隔 30px),
+        五列的页被当成六列,最后一列宽 30 像素。
+
+    两件事是一条规则的两面,而正确答案两次都在 hspan 手里。
+
+    `minw` 是「一列至少要多宽」,用**本页的字高**,不写死:一列装不下
+    一个字,它就不是一列。同一条线描了两遍、或者纸边的阴影,都落在这里。
+
+    ⚠️ 但 hspan 量的是横线的端点,**不保证那里有边框**(见 has_rule)。
+    所以补一条边框之前要先去纸上验一眼;验不过就不补 —— 这一侧的边框
+    不在画面里,或者根本没画,两种情况都不该拿一个想象出来的位置去切列。
+    """
+    if not sp or not xs: return xs
+    lo, hi = sp
+    real = (lambda x: True) if bw is None else (lambda x: has_rule(bw, x, y0, y1))
+    out = []
+    for x in xs:
+        if x < lo - minw or x > hi + minw: continue   # 框外的不是列线
+        if abs(x - lo) <= minw: x = lo                # 贴着边框的**就是**边框
+        if abs(x - hi) <= minw: x = hi
+        if out and x - out[-1] < minw:
+            # 靠得太近的两条里,挨着边框的那条才是真的
+            if out[-1] in (lo, hi): continue
+            if x in (lo, hi): out[-1] = x
+            continue
+        out.append(x)
+    if not out: return xs
+    if out[0] != lo and real(lo): out.insert(0, lo)    # 纸上真有这条线才补
+    if out[-1] != hi and real(hi): out.append(hi)
+    return out
+
+
 def _text_h(sub, hl):
     """这一页字大概多高 —— 在去线之前估,给竖核定长度用。
 

@@ -9,7 +9,7 @@ import sys, os, json, numpy as np, cv2
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from paths import on_path, model as _model, out as _out; on_path()
-from grid import vcols, hspan, load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
+from grid import vcols, hspan, anchor, load, binar, skew, rot, vlines, table_box, strip_lines, solid_v
 from cells import struck_rows, boxes, columns, columns_by_gaps, chars_in, chars_from, rows_of_page, pick_columns
 from recognise import Model, prep, snap
 
@@ -519,6 +519,7 @@ def read_header(path, img=None):
     rows_all, _ = rows_of_page(hys, bxs, wide)
     if not rows_all: return 0.0, None, []
     page_h = char_height(bxs)
+    xs_seg = anchor(xs_seg, sp, page_h, bw, box[1], box[3])   # 两端对齐到边框,见 anchor
     best = (0.0, None, [])
     for key, spec in LAYOUTS.items():
         words = spec["cols"]; n = len(words)
@@ -642,6 +643,7 @@ def parse_page(path, schema, img=None, review_below=None):
     # 等于 41px,比他们大半数字还高,整页数字被当成线痕筛掉。
     # 同一页的字大小是一致的,所以标尺应该是「本页字高的中位数」。
     MINH = char_height(bxs) * 0.45
+    xs_seg = anchor(xs_seg, hspan(bw, hys), char_height(bxs), bw, box[1], box[3])   # 同 read_header
     # 分段找出来的线**正好凑成一张完整格子**(n 列要 n+1 条)时才用它。
     # 实测它能把漏掉的线找回来(一页 5 条->7 条,另一页 1 条->10 条),
     # 但线不全的时候反而更糟:切点挪了几像素,邻格的墨被吃进来,
