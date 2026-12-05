@@ -178,6 +178,28 @@ export const ScanView: React.FC = () => {
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden bg-[var(--surface-page)]">
+      {/* 静态演示站没有后端。**要在人点之前说**,不能等上传完抛一句
+          "Failed to fetch" —— 那看着像坏了,其实是这个站本来就没有服务。
+          配了 VITE_API_BASE(服务真的挂上去了)就不显示这条。 */}
+      {import.meta.env.VITE_DEMO === '1' && !import.meta.env.VITE_API_BASE && (
+        <div className="px-4 md:px-8 pt-4">
+          <div className="max-w-4xl mx-auto rounded-lg border border-neutral-200 bg-white px-4 py-3">
+            <p className="text-sm font-semibold text-neutral-900">
+              Uploading is off in this demo
+            </p>
+            <p className="text-xs text-neutral-600 leading-relaxed mt-1">
+              This is a static site with no recognition service behind it. The three pages
+              under <span className="font-semibold">Review</span> were read by the real
+              pipeline in advance — that is the part worth looking at. Running it yourself
+              takes the repository: <span className="font-mono">pip install -r
+              requirements.txt</span> and{' '}
+              <span className="font-mono">uvicorn api:app --app-dir e2e</span>, about 70MB
+              of dependencies, no GPU.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Header */}
       <header className="px-4 md:px-8 pt-5 md:pt-8 pb-5 md:pb-6 border-b border-neutral-200/80 bg-white">
         <div className="max-w-4xl mx-auto">
@@ -188,7 +210,13 @@ export const ScanView: React.FC = () => {
             Scan Workshop Notebook
           </h1>
           <p className="text-xs text-neutral-500 mt-1">
-            Photograph or upload handwritten production ledger pages. The recognition model corrects perspective and parses tally rows for review.
+            {/* 原来这里写着「corrects perspective」—— **不是真的**。
+                透视校正试过,净亏,已回退(seg2/grid.py 教训 28)。
+                摆正的只有平面内的转动,斜着拍的纸现在读不了。
+                界面不能声称一个不存在的功能。 */}
+            Photograph or upload handwritten production ledger pages. Blurry or dim photos
+            are refused before anything is read. Hold the camera steady and square to the
+            page — rotation is fine, but a page shot at an angle still defeats it.
           </p>
         </div>
       </header>

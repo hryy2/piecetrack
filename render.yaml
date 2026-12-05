@@ -1,0 +1,41 @@
+# Render 上的部署。两块分开,因为它们的失败方式不一样。
+#
+# 1) 静态站 —— 默认,也是给人看的那个。
+#    三页账本的识别结果在构建时就打包进去了(demo/build_demo.py 生成,
+#    已提交),所以**没有后端、秒开、不会在演示到一半的时候睡着**。
+#
+# 2) 识别服务 —— 可选。挂上去之后静态站才能上传新照片。
+#    免费档闲置会休眠,冷启动几十秒;演示的时候别指望它。
+#    要让静态站连上它,把 VITE_API_BASE 设成服务的地址再构建。
+#
+# ⚠️ 工价表:`e2e/rates.csv` 是厂里的经营数据,在 .gitignore 里,
+#    所以克隆到云上根本没有这个文件,rates.py 自动落到 rates.example.csv。
+#    **屏幕上的金额因此是示例金额** —— 这不是忘了配,是故意的。
+
+services:
+  - type: web
+    name: piecetrack-demo
+    runtime: static
+    buildCommand: cd web && npm ci && npm run build:demo
+    staticPublishPath: web/dist
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: piecetrack-api
+    runtime: python
+    plan: free
+    # requirements.txt 里**没有 torch**:识别走 onnxruntime(67MB,不是 1170MB)。
+    # 免费档装不下 torch —— 这是导出 ONNX 的直接原因之一。
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api:app --app-dir e2e --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"

@@ -22,6 +22,9 @@ type ServiceState =
 function useServiceState(): ServiceState {
   const [s, setS] = React.useState<ServiceState>({ kind: 'checking' });
   React.useEffect(() => {
+    // 静态演示站没有后端,不要去敲它:hook 不能写在条件里,所以早返回拦不住
+    // 这次请求,控制台会留下两条 ERR_CONNECTION_REFUSED —— 看着像出了故障。
+    if (import.meta.env.VITE_DEMO === '1' && !import.meta.env.VITE_API_BASE) return;
     let live = true;
     health()
       .then(h => live && setS({ kind: 'up', model: h.model, rates: h.rates,

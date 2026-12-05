@@ -205,6 +205,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * 但那张表的数字和 rates.example.csv 是同一份,不会凭空多出个价来。
    */
   useEffect(() => {
+    // 静态演示站没有后端,别去敲它(同 Sidebar 里那条):
+    // 请求必然失败,控制台留下 ERR_CONNECTION_REFUSED,看着像坏了。
+    if (import.meta.env.VITE_DEMO === '1' && !import.meta.env.VITE_API_BASE) return;
     let cancelled = false;
     getConfig('product', 'en')
       .then(cfg => { if (!cancelled) setRateTable(toRateEntries(cfg)); })

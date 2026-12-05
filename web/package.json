@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "build:demo": "VITE_DEMO=1 vite build"
+    "build:demo": "VITE_DEMO=1 VITE_API_BASE= vite build"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
