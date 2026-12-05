@@ -1,0 +1,15 @@
+# 跑服务要的东西 —— **没有 torch**。
+#
+# 识别用 onnxruntime 跑导出的 .onnx(见 recognise.Model):
+#   torch 装出来 1170MB,onnxruntime 67MB,import 1.71s -> 0.11s。
+# 模型本身 29 万参数、1.2MB,不该拖一个比它大一千倍的运行时;
+# 免费的小机器也塞不下 1GB。
+#
+# 训练、导出、评估要 torch —— 那些在 pt/requirements.txt。
+onnxruntime
+numpy
+opencv-python-headless
+pillow
+fastapi
+uvicorn
+python-multipart

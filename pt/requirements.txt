@@ -1,7 +1,9 @@
+# 训练 / 导出 / 评估要的东西。**服务不用这一份** —— 服务见根目录的
+# requirements.txt,那边没有 torch,识别走 onnxruntime。
+#
+# 装了这一份就能:训模型(pt/bin/train.py)、导 ONNX(pt/bin/export_onnx.py)、
+# 比对两个后端(pt/bin/verify_onnx.py)、跑评测(truth/*.py)。
+-r ../requirements.txt
 torch
-numpy
-opencv-python-headless
-pillow
-fastapi
-uvicorn
-python-multipart
+onnx            # 只在导出时用:把权重合进单个 .onnx
+onnxscript      # torch.onnx.export 要

@@ -46,7 +46,11 @@ def _decode(raw: bytes):
 
 @app.get("/health")
 def health():
+    # backend 要报出来:服务可以跑 onnxruntime(67MB)也可以回到 torch(1170MB),
+    # 两条路的结果是逐格比对过的(pt/bin/verify_onnx.py),但**跑的是哪条不能靠猜** ——
+    # 悄悄回到 torch 的机器会在小内存上被杀掉,而日志里什么都看不出来。
     return {"ok": True, "model": P.model_name("zh"),
+            "backend": P.model("zh").backend,
             "rates": os.path.basename(PATH_NAME), "ratesAreExample": IS_EXAMPLE}
 
 @app.get("/api/rates")
