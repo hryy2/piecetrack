@@ -163,7 +163,13 @@ def vcols(bw, y0, y1, K=6, cover=0.6, min_frac=0.22):
         b = y0 + ((s_i+1)*sh if s_i < K-1 else H)
         band = bw[a:b]
         if band.size == 0: cand.append([]); continue
-        cand.append(vlines(band, min_frac))
+        # 段内先找峰,再用 solid_v 在**这一段里**验一遍。
+        # 只分段不验,会把一整列对齐的数字当成线 —— 实测密的页上
+        # 该找 6~7 条,找出来 13~16 条。solid_v 本来就是干这个的
+        # (「一列套、一列色撑不过竖核,一条线能」),分段时不能把它绕过去;
+        # 放进段里验,竖核就不要求这条线在整幅高度上都笔直,两头的好处都占上。
+        pk = vlines(band, min_frac)
+        cand.append(solid_v(band, pk, 0, b - a) or pk)
     tol = max(10, int(bw.shape[1]*0.02))
     used = [[False]*len(c) for c in cand]
     out = []

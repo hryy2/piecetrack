@@ -348,7 +348,13 @@ SPEC["HEADER"] = ("en", _chars(FIELD_WORDS), None)
 # 两道线,不是一道 —— 因为「读不了这张纸」和「这张纸是哪本账」是两个问题,
 # 得给人两句不同的话。旧账本(自由记，没有表格)分数 0.04~0.17;
 # 模板页 0.17~0.83。只在 0.17 擦了一下,中间那段留给「拿不准」。
-HEADER_MIN  = 0.30    # 到这条线就定版式
+HEADER_MIN  = 0.40    # 到这条线就定版式
+# 0.30 -> 0.40:Tilly 写的第三张英文页去掉了 PRICE 列(五列的产品账),
+# 它不在 SCHEMAS 里,本该被拒,却以 0.33 擦着 0.30 过线、被当成六列账读。
+# 已知判对的页最低 0.50(fam3),所以抬到 0.40 不伤它们。
+# 这不是调参调出来的 —— 是出现了第三种版式,而阈值本来就只挡得住
+# 「像」和「不像」,挡不住「像另一本我们还不认识的账」。真正的解法是
+# 把那本账也教给它(见 SCHEMAS 上方的说明),阈值只是在那之前别出错。
 HEADER_SHEET = 0.18   # 低于这条线:这压根不是模板纸,别问人「哪本账」—— 他答不上来
 
 
@@ -391,7 +397,10 @@ def read_header(path, img=None):
     xs0 = vlines(bw); b0 = table_box(bw, xs0)
     xs = solid_v(bw, xs0, b0[1], b0[3])
     xs_seg = vcols(bw, b0[1], b0[3])      # 分段找的那一套,见 vcols 的注释
-    box = table_box(bw, xs or xs0)
+    # 表格框也要用同一套线算。只把分段的线用在「切列」上、框还按老线算,
+    # 两者就对不上了 —— 老线为空的页上,框由 xs0(混着文字列)定出来,
+    # 列却按真线切,行band 和列对不到一起,表头读成一串乱码。
+    box = table_box(bw, xs_seg or xs or xs0)
     wide = (0, box[1], W, box[3])
     clean, hys = strip_lines(bw, wide)
     bxs = boxes(clean, wide)
@@ -528,8 +537,11 @@ def parse_page(path, schema, img=None):
     gray = degrid(gray, bw)
     xs0 = vlines(bw); b0 = table_box(bw, xs0)
     xs = solid_v(bw, xs0, b0[1], b0[3])
-    xs_seg = vcols(bw, b0[1], b0[3])      # 分段找的那一套,见 vcols 的注释               # 滤掉「一列对齐的字」冒充的竖线
-    box = table_box(bw, xs or xs0); wide = (0,box[1],W,box[3])
+    xs_seg = vcols(bw, b0[1], b0[3])      # 分段找的那一套,见 vcols 的注释
+    # 表格框也要用同一套线算。只把分段的线用在「切列」上、框还按老线算,
+    # 两者就对不上了 —— 老线为空的页上,框由 xs0(混着文字列)定出来,
+    # 列却按真线切,行band 和列对不到一起,表头读成一串乱码。               # 滤掉「一列对齐的字」冒充的竖线
+    box = table_box(bw, xs_seg or xs or xs0); wide = (0,box[1],W,box[3])
     clean, hys = strip_lines(bw, wide)
     bxs = boxes(clean, wide)
     rows, struck_ys = rows_of_page(hys, bxs, wide)
