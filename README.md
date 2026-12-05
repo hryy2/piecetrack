@@ -63,61 +63,49 @@ Both symbols appear in the same notebook, on the same page, meaning different th
 
 There is no public dataset of this handwriting, so I made one: **6,174 labelled character samples from 19 writers**.
 
-The samples were written into a printed A4 template where **every cell carries a small grey label telling the writer which character to write**. Because the template fixes what belongs in each cell, locating the cell is enough to know the label — **nothing was annotated by hand afterwards**. Collecting the same volume as free handwriting would have meant tens of hours of labelling.
+They were written into a printed A4 template where **every cell carries a small grey label telling the
+writer which character to write**. The template fixes what belongs in each cell, so finding the cell is
+enough to know the label — **nothing was annotated by hand**.
 
 | | |
 | --- | --- |
 | Samples | 6,174 |
-| Classes | 88 collected — 24 Chinese characters, 2 symbols (`×` `+`), 10 digits, 52 Latin letters. The two shipping models cover 41 and 52 of them; see [Evaluation](#evaluation) |
+| Classes | 88 — 24 Chinese, 2 symbols (`×` `+`), 10 digits, 52 Latin. The shipping models cover 41 and 52 (see [Evaluation](#evaluation)) |
 | Writers | 19 (16 wrote the Chinese page, 11 the English page) |
 | Per Chinese character | 82 samples |
 | Per Latin letter | 61–62 samples |
 | Photographs | 125, taken on phone cameras under ordinary room lighting |
 
-Writers were asked to use their normal hand, not to write neatly. Pens range from hard pencil to thick marker; one sheet changes pen halfway through. That unevenness is the point.
+Writers were asked to use their normal hand, not to write neatly. Pens range from hard pencil to thick
+marker; one sheet changes pen halfway through. That unevenness is the point.
 
 ![Every sample of every Chinese character, one row per class](qa/qa_chinese.jpg)
 
-### Two ways of finding the cells
-
-Half the sheets came back printed from an earlier version of the template, so there are two extraction paths:
-
-**`warp_cells.py` — sheets with corner markers.** Four black squares printed at the corners give four
-points whose position on the page is known in advance. Four matching pairs are exactly what is needed
-to compute the transform that flattens the photograph back into the original rectangle, taking out
-camera angle and distance together. After that the cell coordinates are not inferred from the image at
-all: `build_model.js` renders the template in a headless browser and reads each cell's geometry from
-the page itself, so the grid is exact.
-
-**`grid_cells.py` — sheets without them.** Morphological opening keeps only strokes that run a long way
-horizontally or vertically, which discards the handwriting and leaves the printed rules. The grid is
-then found by counting ink along each axis: a row of cells has vertical rules running its full height,
-so the count of ink pixels along the y axis is high across a row and drops between rows, and the peaks
-mark the rows. Horizontal rules do the same for columns. Rows are measured inside the first two columns
-only — a row of two cells has a fifth of the ink of a row of ten, and disappears under any threshold
-that suits the others.
-
-All 125 photographs were extracted successfully.
+Half the sheets came back on an older template, so there are two ways of finding the cells: four corner
+markers give four known points, exactly enough to flatten the photograph back into the original
+rectangle (`warp_cells.py`); without them the printed rules are isolated by keeping only long
+horizontal and vertical strokes (`grid_cells.py`). All 125 photographs came out.
 
 ---
 
 ## Checking the data before training it
 
-Automatic cell extraction fails quietly. It does not raise an error — it hands you a crop labelled with the wrong character, and the model dutifully learns the wrong thing.
+Automatic cell extraction fails quietly: it hands you a crop labelled with the wrong character, and
+the model dutifully learns the wrong thing. So two tools run over every batch — `contact_sheet.py`
+lays every sample of a class in one row, where a sheet that has slipped is obvious at a glance, and
+`outliers.py` ranks crops by distance from their class median, which floats a wrong character to the
+top.
 
-Two tools run over every new batch:
+The worst they caught was **an entire sheet labelled two cells to the left**: the column rebuilder
+assumed the first column it found was column 0, two columns went undetected on one photograph, and the
+whole lattice slid over, so cells labelled 个 held 张. Nothing errored. Three more followed — a crop
+margin taken as a fraction of cell *height*, which cut the descenders off the page with shorter cells;
+a writer who lost their place; corner markers discarded because the size filter had calibrated itself
+on printed cells, which are twice a marker's size.
 
-- **`contact_sheet.py`** lays every sample of a class in one row. A whole sheet shifted out of alignment is obvious at a glance.
-- **`outliers.py`** scores each crop by its distance from its class's median image. A crop holding the wrong character ranks far above the rest.
-
-They caught four real faults:
-
-1. **An entire sheet labelled two cells to the left.** The column rebuilder assumed the first column it detected was column 0; on one photograph the leftmost two columns went undetected and the whole lattice slid over. Cells labelled 个 held 张, cells labelled 灰 held 绿. Nothing errored. Fixed by anchoring the grid on the measured extent of the printed rules instead of counting from the first column found.
-2. **Characters clipped on page 2.** The crop margin was taken as a fraction of cell *height*; page 2 uses shorter cells, so a tenth of their height removed every descender. Now taken from cell width, which is near enough equal on both pages.
-3. **A writer who lost their place.** Highest outlier at z = 5.2: a cell labelled `i` holding a correction written over a mistake, and the cell before it holding two letters. Both excluded, with the reason recorded in `exclude.txt`.
-4. **Corner markers missed on five photographs.** Under certain lighting the threshold filled whole printed cells, and a cell is twice the size of a marker, so the size filter calibrated itself on cells and discarded the real markers. Separated by what is *inside* them — ink versus paper — measured against each sheet's own paper brightness.
-
-Three of the four were heuristics tuned on one batch that broke on the next. Every new batch now re-runs the checks, and every change to the detection logic re-runs the old batch as a regression test.
+Three of the four were heuristics tuned on one batch that broke on the next — the same shape as the
+[six bugs](#six-bugs-one-shape) in reading real pages, two months later. Every batch re-runs the
+checks, and every change to the detection logic re-runs the old batch as a regression test.
 
 ---
 
