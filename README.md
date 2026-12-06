@@ -1,5 +1,9 @@
 # PieceTrack
 
+**[Open the demo →](https://piecetrack-demo.onrender.com)** — three real ledger pages, read by the
+pipeline, nothing reviewed yet. Static, so it loads at once; uploading is off there (why, and how to
+run it yourself, is on that page).
+
 PieceTrack reads handwritten piece-rate production records from photographs and prepares payroll settlements. A person reviews the fields the system cannot read with enough confidence.
 
 The character recognition models were trained on handwriting I collected and labelled. On writers held out from training, the shipping Chinese model achieved **92.5% character accuracy**, and the Latin model achieved **86.7%**.
@@ -546,6 +550,12 @@ qa/                   contact sheets for the collected data
 ```
 
 ## Running it
+
+The recognition service is also deployed, at
+[piecetrack-api.onrender.com/health](https://piecetrack-api.onrender.com/health). It reports which
+backend it loaded and which rate card it found — a free instance with 512MB of memory, running the
+exported model under onnxruntime with no torch installed. It sleeps when idle, so the first request
+takes a while. The demo above does not depend on it.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
