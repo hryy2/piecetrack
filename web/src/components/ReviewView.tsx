@@ -13,6 +13,7 @@ import {
   Camera,
   PenLine,
   Monitor,
+  Check,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -34,6 +35,7 @@ export const ReviewView: React.FC = () => {
     setActiveRowId,
     approvePage,
     updateRowField,
+    confirmRowField,
     updateRowNote,
     addRow,
     deleteRow,
@@ -94,6 +96,22 @@ export const ReviewView: React.FC = () => {
   const flaggedRowsCount = activePage.rows.filter(row =>
     rowNeedsReview(row, confidenceThreshold)
   ).length;
+
+  /**
+   * 这一页还剩几格没处理 —— 既没改、也没认可,而机器标了要人看。
+   *
+   * 按**格**数,不按行数:一行里有五格,其中一格存疑和五格全存疑
+   * 要做的事差着五倍,而页脚上那句话是给人估工作量的。
+   */
+  const unresolvedCount = useMemo(
+    () =>
+      activePage.rows.reduce(
+        (n, row) =>
+          n + Object.keys(row.fields).filter(k => fieldNeedsReview(row, k, confidenceThreshold)).length,
+        0
+      ),
+    [activePage, confidenceThreshold]
+  );
 
   /**
    * 两本账的列不一样:颜色账是 日/品类/数量/单位/颜色,产品账是
@@ -516,7 +534,6 @@ export const ReviewView: React.FC = () => {
                           derived={row.fields['date']?.source === 'page'}
                           needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                           confidence={row.fields['date']?.confidence}
-                          threshold={confidenceThreshold}
                           type="date"
                           format="date"
                           dateFormat={dateFormat}
@@ -532,6 +549,7 @@ export const ReviewView: React.FC = () => {
                             setActiveEditingCell(null);
                           }}
                           onCancel={() => setActiveEditingCell(null)}
+                          onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'date')}
                         />
                       </td>
 
@@ -552,7 +570,6 @@ export const ReviewView: React.FC = () => {
                             derived={row.fields['item']?.source === 'page'}
                             needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                             confidence={row.fields['item']?.confidence}
-                            threshold={confidenceThreshold}
                             type="text"
                             isEditing={
                               activeEditingCell?.rowId === row.rowId &&
@@ -566,6 +583,7 @@ export const ReviewView: React.FC = () => {
                               setActiveEditingCell(null);
                             }}
                             onCancel={() => setActiveEditingCell(null)}
+                            onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'item')}
                             className="font-medium"
                           />
                           )}
@@ -582,7 +600,6 @@ export const ReviewView: React.FC = () => {
                                 derived={row.fields['colour']?.source === 'page'}
                                 needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
                                 confidence={row.fields['colour']?.confidence}
-                                threshold={confidenceThreshold}
                                 type="text"
                                 placeholder="Variant"
                                 isEditing={
@@ -597,6 +614,7 @@ export const ReviewView: React.FC = () => {
                                   setActiveEditingCell(null);
                                 }}
                                 onCancel={() => setActiveEditingCell(null)}
+                                onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'colour')}
                                 className="text-neutral-600"
                               />
                             </>
@@ -625,7 +643,6 @@ export const ReviewView: React.FC = () => {
                             derived={row.fields['qty']?.source === 'page'}
                             needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                             confidence={row.fields['qty']?.confidence}
-                            threshold={confidenceThreshold}
                             extraTooltip={row.qtyBreakdown}
                             type="number"
                             isEditing={
@@ -640,6 +657,7 @@ export const ReviewView: React.FC = () => {
                               setActiveEditingCell(null);
                             }}
                             onCancel={() => setActiveEditingCell(null)}
+                            onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'qty')}
                             className={`font-mono tabular-nums font-semibold ${
                               row.qtyBreakdown && !isLowConfidence(row.fields['qty']?.confidence, confidenceThreshold)
                                 ? 'border-b-2 border-dashed border-neutral-400'
@@ -653,7 +671,6 @@ export const ReviewView: React.FC = () => {
                             derived={row.fields['unit']?.source === 'page'}
                             needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                             confidence={row.fields['unit']?.confidence}
-                            threshold={confidenceThreshold}
                             type="text"
                             isEditing={
                               activeEditingCell?.rowId === row.rowId &&
@@ -667,6 +684,7 @@ export const ReviewView: React.FC = () => {
                               setActiveEditingCell(null);
                             }}
                             onCancel={() => setActiveEditingCell(null)}
+                            onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'unit')}
                             className="text-neutral-500 font-mono text-[11px]"
                           />
                         </div>
@@ -790,7 +808,6 @@ export const ReviewView: React.FC = () => {
                         derived={row.fields['date']?.source === 'page'}
                         needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                         confidence={row.fields['date']?.confidence}
-                        threshold={confidenceThreshold}
                         type="date"
                         format="date"
                         dateFormat={dateFormat}
@@ -806,6 +823,7 @@ export const ReviewView: React.FC = () => {
                           setActiveEditingCell(null);
                         }}
                         onCancel={() => setActiveEditingCell(null)}
+                        onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'date')}
                       />
                     </div>
 
@@ -833,7 +851,6 @@ export const ReviewView: React.FC = () => {
                         derived={row.fields['item']?.source === 'page'}
                         needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                         confidence={row.fields['item']?.confidence}
-                        threshold={confidenceThreshold}
                         type="text"
                         isEditing={
                           activeEditingCell?.rowId === row.rowId &&
@@ -847,6 +864,7 @@ export const ReviewView: React.FC = () => {
                           setActiveEditingCell(null);
                         }}
                         onCancel={() => setActiveEditingCell(null)}
+                        onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'item')}
                         className="font-semibold"
                       />
                       )}
@@ -859,7 +877,6 @@ export const ReviewView: React.FC = () => {
                             derived={row.fields['colour']?.source === 'page'}
                             needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
                             confidence={row.fields['colour']?.confidence}
-                            threshold={confidenceThreshold}
                             type="text"
                             placeholder="Variant"
                             isEditing={
@@ -874,6 +891,7 @@ export const ReviewView: React.FC = () => {
                               setActiveEditingCell(null);
                             }}
                             onCancel={() => setActiveEditingCell(null)}
+                            onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'colour')}
                           />
                         </>
                       )}
@@ -902,7 +920,6 @@ export const ReviewView: React.FC = () => {
                         derived={row.fields['qty']?.source === 'page'}
                         needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                         confidence={row.fields['qty']?.confidence}
-                        threshold={confidenceThreshold}
                         extraTooltip={row.qtyBreakdown}
                         type="number"
                         isEditing={
@@ -917,6 +934,7 @@ export const ReviewView: React.FC = () => {
                           setActiveEditingCell(null);
                         }}
                         onCancel={() => setActiveEditingCell(null)}
+                        onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'qty')}
                         className={`font-mono font-bold ${
                           row.qtyBreakdown && !isLowConfidence(row.fields['qty']?.confidence, confidenceThreshold)
                             ? 'border-b-2 border-dashed border-neutral-400'
@@ -929,7 +947,6 @@ export const ReviewView: React.FC = () => {
                         derived={row.fields['unit']?.source === 'page'}
                         needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                         confidence={row.fields['unit']?.confidence}
-                        threshold={confidenceThreshold}
                         type="text"
                         isEditing={
                           activeEditingCell?.rowId === row.rowId &&
@@ -943,6 +960,7 @@ export const ReviewView: React.FC = () => {
                           setActiveEditingCell(null);
                         }}
                         onCancel={() => setActiveEditingCell(null)}
+                        onConfirm={() => confirmRowField(activePage.pageId, row.rowId, 'unit')}
                         className="font-mono text-neutral-600"
                       />
                       {row.qtyBreakdown && (
@@ -1030,7 +1048,20 @@ export const ReviewView: React.FC = () => {
           <span className="truncate sm:whitespace-normal">
             {activePage.status === 'flagged' ? (
               <>
-                <strong className="text-[var(--status-check)]">Action needed:</strong> Review flagged fields, then approve to lock into {activePage.workerName}&apos;s ledger.
+                <strong className="text-[var(--status-check)]">Action needed:</strong>{' '}
+                {/*
+                  说清楚「签字」到底在声明什么。还剩几格没处理就直接讲几格 ——
+                  整页签字会把它们一并算作认可(记成 'page',不是逐格看过的),
+                  人有权在按下去之前知道这件事。
+                */}
+                {unresolvedCount > 0 ? (
+                  <>
+                    {unresolvedCount} flagged {unresolvedCount === 1 ? 'field is' : 'fields are'} still
+                    unresolved — fix them, tick the ones already right, or approve to sign the page off as read.
+                  </>
+                ) : (
+                  <>Every flagged field has been checked. Approve to lock into {activePage.workerName}&apos;s ledger.</>
+                )}
               </>
             ) : (
               <>
@@ -1063,7 +1094,6 @@ export const ReviewView: React.FC = () => {
 interface EditableCellProps {
   value: string | number | undefined;
   confidence?: number;
-  threshold?: number;
   /** 服务端说这一格要人看。和置信度是或的关系,哪个说要就标出来。 */
   needsReview?: boolean;
   /** 账本上原本写的那个词。给出来就显示它,译文退到底下小字。 */
@@ -1080,12 +1110,13 @@ interface EditableCellProps {
   onStartEdit: () => void;
   onCommit: (val: string | number) => void;
   onCancel: () => void;
+  /** 「模型读对了」。只在这一格被标出来时才显示那个勾。 */
+  onConfirm?: () => void;
 }
 
 const EditableCell: React.FC<EditableCellProps> = ({
   value,
   confidence,
-  threshold,
   needsReview,
   raw,
   derived,
@@ -1099,6 +1130,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
   onStartEdit,
   onCommit,
   onCancel,
+  onConfirm,
 }) => {
   // 屏幕上这一格显示的是账上原本的那个词(`raw`),英文退到底下小字。
   // **编辑框里给的必须是同一个词** —— 这一屏的用处是拿屏幕跟纸对,
@@ -1112,7 +1144,13 @@ const EditableCell: React.FC<EditableCellProps> = ({
   // 所以不必再区分「改过没改过」,显示和编辑都认它。
   const source = raw ?? String(value ?? '');
   const [tempVal, setTempVal] = useState<string>(source);
-  const isLow = needsReview === true || isLowConfidence(confidence, threshold);
+  // 「要不要人看」只有一处说了算:`fieldNeedsReview`,由 `needsReview` 传进来。
+  //
+  // 这里原来是 `needsReview === true || isLowConfidence(confidence, threshold)`
+  // —— 把同一个判断又算了一遍,而且算得比那边浅(漏掉了「人看过了」)。
+  // 置信度现在不再被人的动作改写,这个重复立刻就会出错:人改了一格,
+  // 模型原来的 0.4 还留着,行上的标记清了,格子里的问号却还在。
+  const isLow = needsReview === true;
 
   if (isEditing) {
     return (
@@ -1160,29 +1198,54 @@ const EditableCell: React.FC<EditableCellProps> = ({
     : 'Click to edit';
 
   return (
-    <span
-      onClick={e => {
-        e.stopPropagation();
-        setTempVal(source);
-        onStartEdit();
-      }}
-      title={tooltipText}
-      className={`inline-block py-1 px-1.5 rounded transition-colors hover:bg-neutral-200/50 cursor-pointer ${
-        isLow
-          ? 'border-b-2 border-dashed border-[var(--status-check)] font-semibold text-[var(--status-check)]'
-          : ''
-      } ${className}`}
-    >
-      {flaggedText || <span className="text-neutral-400 italic">{placeholder}</span>}
-      {derived && (
-        <span className="ml-1 align-middle text-[9px] font-medium uppercase tracking-wide text-neutral-500 bg-neutral-100 border border-neutral-300 rounded px-1 py-px">
-          assumed
-        </span>
-      )}
-      {gloss && (
-        <span className="block text-[10px] leading-tight text-neutral-400 font-normal">
-          {gloss}
-        </span>
+    <span className="inline-flex items-start gap-0.5">
+      <span
+        onClick={e => {
+          e.stopPropagation();
+          setTempVal(source);
+          onStartEdit();
+        }}
+        title={tooltipText}
+        // 账上的词不换行:加了那个勾之后列里少一截宽度,
+        // 「卡其黄?」被挤成「卡其 / 黄?」两行。表格本来就能横向滚,
+        // 宁可窄处滚一点,也不要把纸上一个词拆开 —— 这一屏是拿来跟纸对的。
+        className={`inline-block py-1 px-1.5 rounded transition-colors hover:bg-neutral-200/50 cursor-pointer whitespace-nowrap ${
+          isLow
+            ? 'border-b-2 border-dashed border-[var(--status-check)] font-semibold text-[var(--status-check)]'
+            : ''
+        } ${className}`}
+      >
+        {flaggedText || <span className="text-neutral-400 italic">{placeholder}</span>}
+        {derived && (
+          <span className="ml-1 align-middle text-[9px] font-medium uppercase tracking-wide text-neutral-500 bg-neutral-100 border border-neutral-300 rounded px-1 py-px">
+            assumed
+          </span>
+        )}
+        {gloss && (
+          <span className="block text-[10px] leading-tight text-neutral-400 font-normal">
+            {gloss}
+          </span>
+        )}
+      </span>
+      {/*
+        「读对了」是一个独立的动作,不是「改了但没改动」。
+        它不开编辑框,也不碰值和置信度 —— 只记下有人看过并认可。
+        以前想消掉一个问号只能点进编辑框再点出来:两下点击,没人会猜到,
+        而且和手滑点一下没法区分。
+      */}
+      {isLow && onConfirm && (
+        <button
+          type="button"
+          onClick={e => {
+            e.stopPropagation();
+            onConfirm();
+          }}
+          title="Read correctly — confirm without changing it"
+          aria-label="Confirm this reading is correct"
+          className="mt-1 shrink-0 p-0.5 rounded text-neutral-400 hover:text-[var(--brand-700)] hover:bg-neutral-200/70 transition-colors cursor-pointer"
+        >
+          <Check className="w-3 h-3" strokeWidth={3} />
+        </button>
       )}
     </span>
   );

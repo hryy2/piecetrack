@@ -101,10 +101,16 @@ export function fieldNeedsReview(
   threshold?: number
 ): boolean {
   const served = row as RecognitionRow & { reviewFields?: string[] };
-  // 人已经改过这一格了,就不必再催人看第二遍。
-  if (row.fields[key]?.isEdited) return false;
+  const f = row.fields[key];
+  // 人看过了就不必再催第二遍 —— 改了算看过,认可了也算看过。
+  //
+  // 「认可」以前没有这个概念,于是想让一个问号消失只有一条路:
+  // 点进编辑框再点出来,**当成一次没改动的编辑**。两下点击,没有任何
+  // 提示说该这么做,而且和手滑点一下分不开 —— 一个决定钱的记号,
+  // 不该靠一次意外的点击清掉。现在认可是一个明说的动作。
+  if (f?.isEdited || f?.confirmed) return false;
   if (served.reviewFields?.includes(key)) return true;
-  return isLowConfidence(row.fields[key]?.confidence, threshold);
+  return isLowConfidence(f?.confidence, threshold);
 }
 
 /**

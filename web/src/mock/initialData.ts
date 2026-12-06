@@ -64,7 +64,13 @@ export const initialFieldDefinitions: FieldDefinition[] = [
     type: 'select',
     // 颜色账上实际出现过的颜色。Emerald / Olive 是脚手架带来的,
     // 账本上没有,模型也不认得 —— 留在下拉框里只会让人以为能选。
-    options: ['Black', 'White', 'Grey', 'Red', 'Yellow', 'Navy', 'Green',
+    //
+    // ⚠️ 这是**手打的第二份颜色表**(第一份在 adapter.COLOR_EN),又是教训六。
+    // 平常服务端会用 field_defs 把它整个换掉,所以两边不一致也看不出来:
+    // 把「蓝」的译名从 Navy 改成 Blue 时,这里差点就被漏下。
+    // 现在只在**服务没起**的时候用得到它,真要去掉得让演示站也带一份
+    // field_defs —— 记在待办里,别在这次顺手改。
+    options: ['Black', 'White', 'Grey', 'Red', 'Yellow', 'Blue', 'Green',
               'Purple', 'Pink', 'Coffee', 'Natural', 'Khaki'],
     isRateKey: false,
     category: 'recognition',

@@ -31,6 +31,7 @@ import {
   calculateRowAmount,
   DEFAULT_CONFIDENCE_THRESHOLD,
   formatWorkerLabel,
+  fieldNeedsReview,
   rowNeedsReview,
 } from '../utils/formatters';
 
@@ -101,6 +102,8 @@ interface AppContextType {
   // Operations
   approvePage: (pageId: string) => void;
   updateRowField: (pageId: string, rowId: string, fieldKey: string, newValue: string | number) => void;
+  /** 人看过这一格、认可模型读的。不改值,也不改置信度。 */
+  confirmRowField: (pageId: string, rowId: string, fieldKey: string) => void;
   updateRowNote: (pageId: string, rowId: string, noteKey: string, val: string) => void;
   addRow: (pageId: string) => void;
   deleteRow: (pageId: string, rowId: string) => void;
@@ -392,10 +395,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const approvePage = (pageId: string) => {
     const updatedPages: ScannedPage[] = pages.map(p => {
       if (p.pageId === pageId) {
+        // 整页签字 = 「这一页我通读过」。还没单独处理的格子一并认可,
+        // 但**标成 `'page'`**:那是通读带过的,不是逐格看过的。
+        //
+        // ⚠️ 以前这里是 `{...v, confidence: 1.0}` —— 把**整页每一格**的
+        // 置信度刷成 1.0。那不是「人核过了」,那是把模型的测量全抹了:
+        // 一页签完,谁也说不出模型原来在哪几格没把握、后来对不对。
+        // 偏偏整个风险-覆盖分析就是靠这个数。而且刷完之后那些问号
+        // **还在**(问号看的是「要不要复核」,不是置信度),
+        // 所以它连自己想干的事都没干成。
+        //
+        // **只认可被标出来的那些格子。** 自动通过的格子不该多出一条
+        // 「人认可过」的记录 —— 没有人逐格看过它们,记上就是替人说话。
+        // 这样一来 `confirmed` 的含义是精确的:**人处理掉的标记**,
+        // 而自动通过的格子保持原样,统计的时候两类分得干干净净。
         const verifiedRows = p.rows.map(r => ({
           ...r,
           fields: Object.fromEntries(
-            Object.entries(r.fields).map(([k, v]) => [k, { ...v, confidence: 1.0 }])
+            Object.entries(r.fields).map(([k, v]) =>
+              fieldNeedsReview(r, k, confidenceThreshold)
+                ? [k, { ...v, confirmed: true, confirmedVia: 'page' as const }]
+                : [k, v]
+            )
           ),
         }));
         return {
@@ -444,15 +465,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // **译文是原文的函数**:只存原文,译文算出来。
           const typed = String(newValue);
           const shown = glossary[fieldKey]?.[typed] ?? typed;
+          const prev = r.fields[fieldKey];
           return {
             ...r,
             fields: {
               ...r.fields,
               [fieldKey]: {
+                ...prev,
                 value: typeof newValue === 'number' ? newValue : shown,
                 raw: typed,
-                confidence: 1.0,
+                // ⚠️ 模型原来的把握**原样留着**,不刷成 1.0。
+                // 人改对了一格,不代表模型当时有把握 —— 恰恰相反,
+                // 那是模型读错的证据。刷成 1.0 等于把这个证据抹掉,
+                // 而风险-覆盖那套分析就是靠它活的。
+                confidence: prev?.confidence ?? 0,
                 isEdited: true,
+                confirmed: false,
+                confirmedVia: undefined,
               },
             },
           };
@@ -465,6 +494,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           status: hasLow ? ('flagged' as const) : ('approved' as const),
           rows: updatedRows,
         };
+      })
+    );
+  };
+
+  /**
+   * 人看了这一格,认可模型读的,一个字没改。
+   *
+   * 这件事以前没有名字。想让一个问号消失,只能点进编辑框再点出来 ——
+   * 那会走 `updateRowField`,**记成一次编辑**,还顺手把置信度刷成 1.0。
+   * 于是「模型读对了」被存成了「人改过」,两件完全相反的事存成了同一样。
+   *
+   * 现在它是一个明说的动作,而且**一个字都不改**:值不动,`confidence`
+   * 不动(那是模型的测量,不是人的意见),只多记一条「有人看过并认可」。
+   */
+  const confirmRowField = (pageId: string, rowId: string, fieldKey: string) => {
+    setPages(prev =>
+      prev.map(p => {
+        if (p.pageId !== pageId) return p;
+        const updatedRows = p.rows.map(r => {
+          if (r.rowId !== rowId) return r;
+          const f = r.fields[fieldKey];
+          if (!f) return r;
+          return {
+            ...r,
+            fields: { ...r.fields, [fieldKey]: { ...f, confirmed: true, confirmedVia: 'cell' as const } },
+          };
+        });
+        const hasLow = updatedRows.some(row => rowNeedsReview(row, confidenceThreshold));
+        return { ...p, status: hasLow ? ('flagged' as const) : ('approved' as const), rows: updatedRows };
       })
     );
   };
@@ -693,6 +751,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         approvePage,
         updateRowField,
+        confirmRowField,
         updateRowNote,
         addRow,
         deleteRow,

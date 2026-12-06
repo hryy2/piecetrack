@@ -46,7 +46,7 @@ export const demoScannedPages: ScannedPage[] =
             "confidence": 0.997
           },
           "colour": {
-            "value": "Navy",
+            "value": "Blue",
             "raw": "蓝色",
             "confidence": 0.878
           }
@@ -629,7 +629,7 @@ export const demoScannedPages: ScannedPage[] =
             "confidence": 0.725
           },
           "colour": {
-            "value": "Navy",
+            "value": "Blue",
             "raw": "蓝色",
             "confidence": 0.908
           }
@@ -2030,8 +2030,8 @@ export const demoGlossary: Glossary =
     "红色": "Red",
     "黄": "Yellow",
     "黄色": "Yellow",
-    "蓝": "Navy",
-    "蓝色": "Navy",
+    "蓝": "Blue",
+    "蓝色": "Blue",
     "绿": "Green",
     "绿色": "Green",
     "紫": "Purple",
