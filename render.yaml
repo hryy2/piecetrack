@@ -6,7 +6,10 @@
 #
 # 2) 识别服务 —— 可选。挂上去之后静态站才能上传新照片。
 #    免费档闲置会休眠,冷启动几十秒;演示的时候别指望它。
-#    要让静态站连上它,把 VITE_API_BASE 设成服务的地址再构建。
+#    要让静态站连上它:在 Render 面板给静态站加一个环境变量
+#    VITE_API_BASE=https://<api 服务名>.onrender.com,再重新构建。
+#    不用改代码 —— web/.env.production 只给一个空的默认值,
+#    面板里的真环境变量优先级更高(实测过两种情况)。
 #
 # ⚠️ 工价表:`e2e/rates.csv` 是厂里的经营数据,在 .gitignore 里,
 #    所以克隆到云上根本没有这个文件,rates.py 自动落到 rates.example.csv。

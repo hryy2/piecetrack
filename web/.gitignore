@@ -5,4 +5,8 @@ coverage/
 .DS_Store
 *.log
 .env*
+# 这一份要进版本库:它给 VITE_API_BASE 一个空的默认值,
+# 好让构建不把开发机的 .env.local(指向 localhost)带上线。
+# Render 面板里设的真环境变量优先级更高,会盖过它 —— 实测过。
+!.env.production
 !.env.example
