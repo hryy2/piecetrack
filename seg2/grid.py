@@ -235,7 +235,9 @@ def vcols(bw, y0, y1, K=6, cover=0.6, min_frac=0.22):
     return m
 
 
-def hspan(bw, ys, frac=0.6):
+MIN_ENDPOINTS = 3      # 每侧至少要几个没被截断的端点,见 hspan
+
+def hspan(bw, ys):
     """横线的左右端点 -> 表格的横向范围。
 
     教训:表格框的 x 原来只由**竖线**定(min(xs) 到 max(xs))。漏掉边上
@@ -282,7 +284,12 @@ def hspan(bw, ys, frac=0.6):
     # 背景碰到了多数横线的页子就整个没有结论了(real4_update/9 正是:
     # 10 条里 7 条右端被截断,够用的只有 3 条,但那 3 条一致得很:1069/1081/1082)。
     # 三个足够取一个不被单点带偏的中位数;两个不够。
-    if min(len(L), len(R)) < max(3, int(len(ys) * frac) if frac >= 1 else 3):
+    #
+    # (原来这里是「ys 的 60%」。改成绝对下限时我把两种写法揉在了一个表达式里,
+    #  结果 frac 永远不参与计算 —— 一个摆在签名上、实际不起作用的参数。
+    #  概念本身也已经不成立了:被截断的端点是缺失数据,
+    #  要求「多数线没被截断」等于把缺失当成反对票。所以参数去掉。)
+    if min(len(L), len(R)) < MIN_ENDPOINTS:
         return None
     return int(np.median(L)), int(np.median(R))
 

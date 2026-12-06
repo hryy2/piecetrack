@@ -53,7 +53,6 @@ SEEN_ONLY = set()      # 认得但没有工价 —— 读出来直接转人工
 # 一个错的名字会让下一个人据此做判断。这里要的语义是
 # 「这串数字在账上出现过,所以必须认得出来;它不是工价」。
 PAGE_ONLY = set()
-HIST      = PAGE_ONLY  # 旧名字,保留以免外部引用断掉
 
 def load(path=PATH):
     RATE.clear(); RATE_UNIT.clear(); STATUS.clear()

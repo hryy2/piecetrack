@@ -634,7 +634,10 @@ def parse_page(path, schema, img=None, review_below=None):
     # 家人页上 67 读成了 671 —— 数量错就是工钱错,而且错得看不出来。
     # 所以要么拿到完整的格子,要么老老实实走老路。
     use_xs = xs_seg if len(xs_seg) == len(schema) + 1 else xs
-    cols, _how = pick_columns(use_xs, bxs, wide, len(schema))
+    # `how` 不能扔:「线」= 竖线找着了;「空白」= **退回按最宽的空白切**。
+    # 后者是那条让三个毛病藏了几个月的退路,README 里说过它触发时必须看得见。
+    # 挂在记录上,api 再报给界面 —— 不改函数签名,评测脚本不受影响。
+    cols, how = pick_columns(use_xs, bxs, wide, len(schema))
     if cols is None or len(cols) != len(schema):
         return None, f"检测到 {0 if cols is None else len(cols)} 列,表头说有 {len(schema)} 列"
     # 表头行要去掉。表头格子里是 MONTH / COLOR 这种 3~6 个字母的词,
@@ -694,6 +697,7 @@ def parse_page(path, schema, img=None, review_below=None):
         rec["_需复核"] = low
         rec["_y"] = (ra, rb)
         rec["_cols"] = cols        # 画框要用;放在记录里而不是全局,免得并发串台
+        rec["_列来源"] = how       # 「线」还是「空白」—— 退路触发了要看得见
         # 作废:这一行的字当中有一道横贯的墨。
         # struck_ys 是老办法(靠横线检测)的结果,留着当补充 —— 它漏得多,
         # 但画得工整的划线它能抓到,两个取并集只会多标不会少标。

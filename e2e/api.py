@@ -206,8 +206,17 @@ async def scan(file: UploadFile = File(...), workerId: str = "w_unknown",
         image_url=f"/api/image/{img_id}",
         scanned_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
         year=year, period_month=periodMonth or None, page_item=item, lang=lang)
-    return {"status": "ok", "photo": q, "layout": how,
+    # ⚠️ 这里原来有**两个** "layout" 键,后一个把前一个静默覆盖了。
+    # 丢掉的是 `how` —— 版式是怎么判出来的(表头读成了什么、吻合度多少)。
+    # 算了一路,从来没到过调用方。Python 不会为重复的键出声,pyflakes 会。
+    #
+    # `columnsFrom` 是另一件事,也是 README 里说「退路触发时必须看得见」的
+    # 那个信号本身:这一页的列是按**线**切的,还是竖线没找着、退回按**空白**切的。
+    # 后者正是让三个毛病藏了几个月的那条退路。它一直算得出来,从来没报出去过。
+    return {"status": "ok", "photo": q,
             "fieldDefinitions": adapter.field_defs(sch, lang),
             "layout": {"key": P.layout_name(sch),
-                       "label": P.layout_label(P.layout_name(sch), lang)},
+                       "label": P.layout_label(P.layout_name(sch), lang),
+                       "why": how,
+                       "columnsFrom": (recs[0].get("_列来源") if recs else None)},
             "page": page_obj, "elapsedSec": round(time.time() - t0, 2)}

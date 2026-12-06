@@ -21,7 +21,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.1675,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0544
         },
         "fields": {
@@ -73,7 +73,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.2219,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.045
         },
         "fields": {
@@ -125,7 +125,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.2669,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.05
         },
         "fields": {
@@ -179,7 +179,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.3169,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0444
         },
         "fields": {
@@ -237,7 +237,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.3613,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0469
         },
         "fields": {
@@ -293,7 +293,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.4081,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0506
         },
         "fields": {
@@ -349,7 +349,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.4587,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0494
         },
         "fields": {
@@ -407,7 +407,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.5081,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0506
         },
         "fields": {
@@ -461,7 +461,7 @@ export const demoScannedPages: ScannedPage[] =
         "boundingBox": {
           "x": 0.1225,
           "y": 0.5587,
-          "w": 0.8058,
+          "w": 0.8042,
           "h": 0.0488
         },
         "fields": {

@@ -577,12 +577,14 @@ show the whole dataset at a glance.
 
 ## Licence
 
-Code is MIT (`LICENSE`). The handwriting dataset and the models trained on it are CC BY 4.0
-(`DATA-LICENSE.md`).
+The code is MIT (`LICENSE`).
 
-Three of the four public datasets this project could not use were ruled out on licensing — two
-non-commercial, one with no licence stated at all — and a workshop computing real wages is commercial
-use. Having been stopped by both of those, releasing this one under either would be strange.
+**The dataset and the models trained on it are not licensed for reuse.** They are published so the
+results here can be inspected and reproduced, and no further rights are granted. Three of the four
+public datasets this project could not use were ruled out on licensing, so being on the other side of
+that is uncomfortable — but the handwriting was contributed by nineteen people for this project, and
+asking them for samples is not the same as asking them for the right to hand their handwriting on.
+Saying so is at least better than the dataset that stopped this project by saying nothing at all.
 
 ## Privacy and the workshop's data
 
