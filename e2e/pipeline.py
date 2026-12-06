@@ -175,30 +175,6 @@ def framed(gray, b, ratio=1.9, mask=None):
     out[oy:oy+ph, ox:ox+pw] = patch
     return out
 
-def best_split(gray, clean, b, use, allow, depth=0):
-    """粘连的数字怎么切 —— 不靠几何猜切点,让模型自己挑。
-
-    试几个切法,每个切法把各块的置信度做几何平均(就是联合概率),
-    哪种切法模型最有把握就用哪种。模型比像素投影更懂什么叫一个完整的数字:
-    把 54 当成一个字,它只能勉强猜一个;切对了,5 和 4 各自都很确定。
-    """
-    x0,y0,x1,y1 = b
-    w,h = x1-x0, y1-y0
-    whole = model(use)([prep(framed(gray, b))], allow=allow)
-    if not whole: return "", 1.0
-    best = (whole[0][1], [whole[0]])
-    if depth < 2 and w > h*0.95 and h >= 20:
-        prof = (clean[max(0,y0):y1, max(0,x0):x1] > 0).sum(0).astype(float)
-        lo, hi = int(w*0.30), int(w*0.70)
-        cands = sorted(range(lo,hi), key=lambda k: prof[k])[:5] if hi>lo else []
-        for cut in cands:
-            L = best_split(gray, clean, (x0, y0, x0+cut, y1), use, allow, depth+1)
-            R = best_split(gray, clean, (x0+cut, y0, x1, y1), use, allow, depth+1)
-            if not L[0] or not R[0]: continue
-            score = (L[1]*R[1]) ** 0.5          # 几何平均 = 两块都认得准才算好
-            if score > best[0]: best = (score, [(L[0], L[1]), (R[0], R[1])])
-    return "".join(t for t,_ in best[1]), best[0]
-
 def force_split(clean, cell, n, minh):
     """已知这格有 n 个字 -> 强制切成 n 份。
 
@@ -283,6 +259,15 @@ def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
     sub = clean[max(0,cy0):cy1, max(0,cx0):cx1]
     # 空格子要当空的,不能硬认 —— 否则噪点会被读成 0 或 1,
     # 再经「同上」往下填,一个噪点能污染整列
+    # ⚠️ 这个 1.0 是**观察**,不是规则(上面 `sp is None` 那个才是规则)。
+    # 它只知道一件事:减掉表格线之后,这格里没有墨。
+    # 它不知道的是:减线的时候有没有把字一起减掉。
+    #
+    # 查过了 —— **在全部测试页上,一个这样的格子都没有**:凡是真值非空
+    # 却读成空的,追下去全是列切错了(格子查到了纸上没字的地方),
+    # 而不是字被减掉了。那个病修在 grid.hspan。
+    # 所以这里不加检测:**没观察到的失效不值得为它造机器。**
+    # 但这个 1.0 没有挣来,写在这里是为了下次有人看见它时知道边界在哪。
     if sub.size == 0 or sub.mean() < 2.0: return "", 1.0, 0
     digits = kind in ("QTY","MONTH","DAY","PRICE")
     # 教训 21:试过**整词解码**(按候选词的长度强制切块,再算整词联合概率),
@@ -303,43 +288,42 @@ def read_cell(gray, clean, cell, kind, bxs, minh=0.0, row=None, lang="zh"):
     # 粘连数字的切分先关掉 —— 切点估不准,切完反而更差(见 split_wide 注释)
     # if kind in ("QTY","MONTH","DAY","PRICE"):
     #     chs = [p for b in chs for p in split_wide(clean, b)]
-    if False:                                     # 递归切分先关掉:在噪点上会失控
-        parts = [best_split(gray, clean, b, use, allow) for b in chs]
-        text = "".join(t for t,_ in parts)
-        conf = min((c for _,c in parts), default=1.0)
+    crops = [prep(framed(gray, b, mask=clean)) for b in chs]
+    pa = _pos_allow(kind, len(chs), allow)
+    if pa is None:
+        out = model(use)(crops, allow=allow)
     else:
-        crops = [prep(framed(gray, b, mask=clean)) for b in chs]
-        pa = _pos_allow(kind, len(chs), allow)
-        if pa is None:
-            out = model(use)(crops, allow=allow)
-        else:
-            # 按位置限字符集:月和日的取值范围是**世界本来的样子**,不是参数。
-            # 一位一位读、每位只许出现可能的数字,比读完再去纠正可靠 ——
-            # 纠正的时候信息已经丢了。
-            out = []
-            for cr, al in zip(crops, pa):
-                out += model(use)([cr], allow=al)
-            # **限住会凭空制造把握。** 概率是在限住之后重新归一的:两位数月份
-            # 的第一位只许是「1」,归一完就是 1.0 —— 哪怕纸上写的根本不是 1。
-            # 原来 96 这种无效月份会被日期组装挡下来转人工,限住之后变成
-            # 10,合法、好看、而且错 —— 把一个显眼的失败换成了一个像真的错误,
-            # 这正是这个项目最不该干的事。
-            # 所以再不限字符集读一遍:**模型的第一选择根本不是个可能的值**,
-            # 这件事本身就是不确定的证据,把置信度压到和「吸附纠正过」同一档。
-            free = model(use)(crops, allow=allow)
-            if [c for c, _ in free] != [c for c, _ in out]:
-                out = [(c, min(p, 0.5)) for c, p in out]
-        text = "".join(c for c,_ in out)
-        conf = min((p for _,p in out), default=1.0)
-        # 同一个道理:没被任何字块盖住的墨 = 很可能漏了一个字。
-        # 「63」只找到「6」的时候,模型对那个「6」确实很有把握 ——
-        # 可它根本没看见另一半。漏掉的墨还留在格子里,拿它把置信度压下去。
-        ink = float((sub > 0).sum())
-        if ink > 0:
-            seen = np.zeros(sub.shape, bool)
-            for (bx0, by0, bx1, by1) in chs:
-                seen[max(0,by0-cy0):max(0,by1-cy0), max(0,bx0-cx0):max(0,bx1-cx0)] = True
-            conf *= min(1.0, float(((sub > 0) & seen).sum()) / ink)
+        # 按位置限字符集:月和日的取值范围是**世界本来的样子**,不是参数。
+        # 一位一位读、每位只许出现可能的数字,比读完再去纠正可靠 ——
+        # 纠正的时候信息已经丢了。
+        out = []
+        for cr, al in zip(crops, pa):
+            out += model(use)([cr], allow=al)
+        # **限住会凭空制造把握。** 概率是在限住之后重新归一的:两位数月份
+        # 的第一位只许是「1」,归一完就是 1.0 —— 哪怕纸上写的根本不是 1。
+        # 原来 96 这种无效月份会被日期组装挡下来转人工,限住之后变成
+        # 10,合法、好看、而且错 —— 把一个显眼的失败换成了一个像真的错误,
+        # 这正是这个项目最不该干的事。
+        # 所以再不限字符集读一遍:**模型的第一选择根本不是个可能的值**,
+        # 这件事本身就是不确定的证据,把置信度压到和「吸附纠正过」同一档。
+        free = model(use)(crops, allow=allow)
+        if [c for c, _ in free] != [c for c, _ in out]:
+            out = [(c, min(p, 0.5)) for c, p in out]
+    text = "".join(c for c,_ in out)
+    # 这里不给 default:`chs` 非空(上面挡过),所以 `out` 也非空。
+    # 原来写的是 `default=1.0` —— 读起来像「一个读数都没有 = 完全确定」,
+    # 正是这个项目反复栽的那个形状。它永远不会触发,但下次有人改动上游、
+    # 让 out 真的空了,它就会**静默地**给出满分。宁可那时候抛异常。
+    conf = min(p for _, p in out)
+    # 同一个道理:没被任何字块盖住的墨 = 很可能漏了一个字。
+    # 「63」只找到「6」的时候,模型对那个「6」确实很有把握 ——
+    # 可它根本没看见另一半。漏掉的墨还留在格子里,拿它把置信度压下去。
+    ink = float((sub > 0).sum())
+    if ink > 0:
+        seen = np.zeros(sub.shape, bool)
+        for (bx0, by0, bx1, by1) in chs:
+            seen[max(0,by0-cy0):max(0,by1-cy0), max(0,bx0-cx0):max(0,bx1-cx0)] = True
+        conf *= min(1.0, float(((sub > 0) & seen).sum()) / ink)
     if vocab:
         text, d = snap(text, vocab)
         if kind == "ITEM" and lang == "en":
