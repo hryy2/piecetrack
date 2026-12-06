@@ -341,8 +341,22 @@ export const ReviewView: React.FC = () => {
                         : 'border border-[var(--brand-50)]/40 hover:border-[var(--brand-50)] hover:bg-[var(--brand-50)]/15'
                     }`}
                   >
+                    {/* 行号挂在框**外面**,不压在纸上。
+                        原来是 `-top-4 left-0` —— 挂在框的左上角外侧,正好落进
+                        上一行的格子里,盖住那一行的 MONTH 列。而这一屏存在的
+                        唯一理由就是拿屏幕跟纸对,它却把纸挡住了;月份又偏偏是
+                        准确率最低的一列,最需要看清楚的地方被遮得最严。
+
+                        文字也从「Line #2 ⚠️ Check」缩成「#2」:要复核这件事
+                        **框的颜色已经说了**,顶上也写着琥珀色是什么意思。
+                        拿遮住内容的代价,把已经说过的话再说一遍,不划算。
+
+                        放左边的空白里;表格贴着照片左缘时(没有空白可用)翻到右边。 */}
                     <div
-                      className={`absolute -top-4 left-0 text-[9px] px-1 rounded-xs font-mono font-bold leading-none py-0.5 whitespace-nowrap shadow-xs ${
+                      title={`Line #${row.lineLabel || index + 1}${hasLowConf ? ' — needs checking' : ''}`}
+                      className={`absolute top-1/2 -translate-y-1/2 text-[9px] px-1 rounded-xs font-mono font-bold leading-none py-0.5 whitespace-nowrap shadow-xs ${
+                        box.x >= 0.05 ? 'right-full mr-1' : 'left-full ml-1'
+                      } ${
                         isSelected
                           ? 'bg-[var(--brand-600)] text-white'
                           : hasLowConf
@@ -350,7 +364,7 @@ export const ReviewView: React.FC = () => {
                           : 'bg-neutral-800 text-neutral-300 opacity-60 hover:opacity-100'
                       }`}
                     >
-                      Line #{row.lineLabel || index + 1} {hasLowConf ? '⚠️ Check' : ''}
+                      #{row.lineLabel || index + 1}
                     </div>
                   </div>
                 );
