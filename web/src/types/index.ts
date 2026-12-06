@@ -37,12 +37,31 @@ export interface FieldDefinition {
 
 export interface RateEntry {
   id: string;
+  /** 显示名(服务端按 lang 译过)。只给人看,**不要拿它查价**。 */
   item: string;
+  /** 显示名。产品账里这一槽装的是规格,不是单位。只给人看。 */
   unit: string;
+  /**
+   * 查价用的键:账本上原本的中文,没译过。
+   *
+   * 以前查价拿的是 `item`/`unit` 这两个**显示名**,只因为识别结果
+   * 和工价表是同一个函数译的,两边碰巧一致才对得上。人一动手改,
+   * 写进去的是账上的中文,显示名那条路立刻断:整行变成「没有工价」。
+   */
+  itemRaw?: string;
+  unitRaw?: string;
   rate: number;
   colour?: string;
   description?: string;
 }
+
+/**
+ * 中文 → 界面显示名,服务端 `/api/config` 发来。
+ *
+ * 译文是中文的**函数**,不是和中文并列的另一份数据。前端手里有这张表,
+ * 人改完中文才能当场把底下那行小字一起算出来。
+ */
+export type Glossary = Record<string, Record<string, string>>;
 
 export interface BoundingBox {
   x: number;

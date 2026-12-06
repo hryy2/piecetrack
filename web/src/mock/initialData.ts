@@ -2,13 +2,14 @@ import {
   CurrencyConfig,
   DateFormat,
   FieldDefinition,
+  Glossary,
   HistoryPeriod,
   PeriodConfig,
   RateEntry,
   ScannedPage,
   WorkerProfile,
 } from '../types';
-import { demoScannedPages } from './demoPages';
+import { demoGlossary, demoRateTable, demoScannedPages } from './demoPages';
 
 /** 演示站的页:**真流水线跑出来的**,只是提前跑好存成了文件。
  *
@@ -126,7 +127,7 @@ export const initialFieldDefinitions: FieldDefinition[] = [
  * 厂里的真价在 rates.csv 里,不进仓库。两边保持一致是为了避免出现
  * 「界面显示一个价、服务按另一个价算钱」这种最难查的毛病。
  */
-export const initialRateTable: RateEntry[] = [
+export const initialRateTable: RateEntry[] = demoMode ? demoRateTable : [
   // ---- 产品账(6 列):单价 = 品类 × 规格 ----
   { id: 'rate_mm_70', item: 'Moisture mat', unit: '70×190', rate: 0.5, description: '防潮垫 70×190' },
   { id: 'rate_mm_80', item: 'Moisture mat', unit: '80×190', rate: 0.5, description: '防潮垫 80×190' },
@@ -149,6 +150,16 @@ export const initialRateTable: RateEntry[] = [
   { id: 'rate_cp_lg', item: 'Car seat pad', unit: 'long pad', rate: 0.6, description: '毛垫 条' },
   { id: 'rate_cp_set', item: 'Car seat pad', unit: 'set', rate: 1.2, description: '毛垫 套' },
 ];
+
+/**
+ * 中文 → 界面显示名。平常由 `/api/config` 发来,这里只是**服务没起时**的底。
+ *
+ * 演示站是静态的,永远等不到那个请求,所以它必须自带一份 —— 否则人在
+ * 演示站上改一格,底下那行英文小字就消失了(算不出译名),而查价又因为
+ * 键是中文、表上是英文而落空,整行变成「没有工价」。
+ * 平常开发连着本地服务,这里给空的就行:服务一答就被换掉。
+ */
+export const initialGlossary: Glossary = demoMode ? demoGlossary : {};
 
 /**
  * 示例页 —— **不是真识别结果**。

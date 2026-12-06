@@ -514,7 +514,6 @@ export const ReviewView: React.FC = () => {
                           value={row.fields['date']?.value}
                           raw={row.fields['date']?.raw}
                           derived={row.fields['date']?.source === 'page'}
-                          isEdited={row.fields['date']?.isEdited}
                           needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                           confidence={row.fields['date']?.confidence}
                           threshold={confidenceThreshold}
@@ -551,7 +550,6 @@ export const ReviewView: React.FC = () => {
                             value={row.fields['item']?.value}
                             raw={row.fields['item']?.raw}
                             derived={row.fields['item']?.source === 'page'}
-                            isEdited={row.fields['item']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                             confidence={row.fields['item']?.confidence}
                             threshold={confidenceThreshold}
@@ -582,7 +580,6 @@ export const ReviewView: React.FC = () => {
                                 value={row.fields['colour']?.value}
                                 raw={row.fields['colour']?.raw}
                                 derived={row.fields['colour']?.source === 'page'}
-                                isEdited={row.fields['colour']?.isEdited}
                                 needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
                                 confidence={row.fields['colour']?.confidence}
                                 threshold={confidenceThreshold}
@@ -626,7 +623,6 @@ export const ReviewView: React.FC = () => {
                             value={row.fields['qty']?.value}
                             raw={row.fields['qty']?.raw}
                             derived={row.fields['qty']?.source === 'page'}
-                            isEdited={row.fields['qty']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                             confidence={row.fields['qty']?.confidence}
                             threshold={confidenceThreshold}
@@ -655,7 +651,6 @@ export const ReviewView: React.FC = () => {
                             value={row.fields['unit']?.value}
                             raw={row.fields['unit']?.raw}
                             derived={row.fields['unit']?.source === 'page'}
-                            isEdited={row.fields['unit']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                             confidence={row.fields['unit']?.confidence}
                             threshold={confidenceThreshold}
@@ -793,7 +788,6 @@ export const ReviewView: React.FC = () => {
                         value={row.fields['date']?.value}
                         raw={row.fields['date']?.raw}
                         derived={row.fields['date']?.source === 'page'}
-                        isEdited={row.fields['date']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'date', confidenceThreshold)}
                         confidence={row.fields['date']?.confidence}
                         threshold={confidenceThreshold}
@@ -837,7 +831,6 @@ export const ReviewView: React.FC = () => {
                         value={row.fields['item']?.value}
                         raw={row.fields['item']?.raw}
                         derived={row.fields['item']?.source === 'page'}
-                        isEdited={row.fields['item']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'item', confidenceThreshold)}
                         confidence={row.fields['item']?.confidence}
                         threshold={confidenceThreshold}
@@ -864,7 +857,6 @@ export const ReviewView: React.FC = () => {
                             value={row.fields['colour']?.value}
                             raw={row.fields['colour']?.raw}
                             derived={row.fields['colour']?.source === 'page'}
-                            isEdited={row.fields['colour']?.isEdited}
                             needsReview={fieldNeedsReview(row, 'colour', confidenceThreshold)}
                             confidence={row.fields['colour']?.confidence}
                             threshold={confidenceThreshold}
@@ -908,7 +900,6 @@ export const ReviewView: React.FC = () => {
                         value={row.fields['qty']?.value}
                         raw={row.fields['qty']?.raw}
                         derived={row.fields['qty']?.source === 'page'}
-                        isEdited={row.fields['qty']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'qty', confidenceThreshold)}
                         confidence={row.fields['qty']?.confidence}
                         threshold={confidenceThreshold}
@@ -936,7 +927,6 @@ export const ReviewView: React.FC = () => {
                         value={row.fields['unit']?.value}
                         raw={row.fields['unit']?.raw}
                         derived={row.fields['unit']?.source === 'page'}
-                        isEdited={row.fields['unit']?.isEdited}
                         needsReview={fieldNeedsReview(row, 'unit', confidenceThreshold)}
                         confidence={row.fields['unit']?.confidence}
                         threshold={confidenceThreshold}
@@ -1080,8 +1070,6 @@ interface EditableCellProps {
   raw?: string;
   /** 这一格是整页推出来的,不是从照片上读出来的。 */
   derived?: boolean;
-  /** 人已经改过这一格:以改后的为准,raw 是过时的。 */
-  isEdited?: boolean;
   extraTooltip?: string;
   type?: 'text' | 'number' | 'date';
   format?: 'date';
@@ -1101,7 +1089,6 @@ const EditableCell: React.FC<EditableCellProps> = ({
   needsReview,
   raw,
   derived,
-  isEdited,
   extraTooltip,
   type = 'text',
   format,
@@ -1113,7 +1100,18 @@ const EditableCell: React.FC<EditableCellProps> = ({
   onCommit,
   onCancel,
 }) => {
-  const [tempVal, setTempVal] = useState<string>(String(value ?? ''));
+  // 屏幕上这一格显示的是账上原本的那个词(`raw`),英文退到底下小字。
+  // **编辑框里给的必须是同一个词** —— 这一屏的用处是拿屏幕跟纸对,
+  // 人点下去要接着改纸上那个词,不是改译文。
+  //
+  // 原来编辑框塞的是 `value`(译过的):屏幕上写着「卡其黄 / Khaki」,
+  // 一点开框里是 `Khaki`。改出来的东西既跟纸对不上,也查不到工价
+  // ——工价表的键是中文。
+  //
+  // `raw` 现在改完也跟着更新(见 AppContext.updateRowField),
+  // 所以不必再区分「改过没改过」,显示和编辑都认它。
+  const source = raw ?? String(value ?? '');
+  const [tempVal, setTempVal] = useState<string>(source);
   const isLow = needsReview === true || isLowConfidence(confidence, threshold);
 
   if (isEditing) {
@@ -1138,15 +1136,17 @@ const EditableCell: React.FC<EditableCellProps> = ({
   }
 
   // 账上原本写的那个词当主显示 —— 这一屏是拿来跟纸对的。
-  // 人改过之后以改后的为准:raw 已经过时了。
-  const source = !isEdited && raw ? raw : String(value ?? '');
   let displayStr = source;
   if (format === 'date' && displayStr) {
     displayStr = formatDate(displayStr, dateFormat as any);
   }
   // 译文和原文不一样时,退到底下一行小字,给读不懂账本的人看。
-  const gloss =
-    !isEdited && raw && String(value ?? '') !== raw ? String(value) : '';
+  //
+  // 改过的格子以前**整行小字都不显示** —— 因为那时 raw 不更新,
+  // 显示它就是显示一个过时的词。现在 raw 跟着改,译文也当场重算,
+  // 所以改完照样有小字:人把「蓝色」改成「卡其黄」,下面立刻从
+  // Navy 变成 Khaki。这正是「译文是原文的函数」该有的样子。
+  const gloss = raw && String(value ?? '') !== raw ? String(value) : '';
 
   const flaggedText = isLow ? `${displayStr}?` : displayStr;
   const confPct = Math.round((confidence || 0) * 100);
@@ -1163,7 +1163,7 @@ const EditableCell: React.FC<EditableCellProps> = ({
     <span
       onClick={e => {
         e.stopPropagation();
-        setTempVal(String(value ?? ''));
+        setTempVal(source);
         onStartEdit();
       }}
       title={tooltipText}

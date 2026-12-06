@@ -1,7 +1,7 @@
 // 自动生成,不要手改 —— 改了就不再是流水线真跑出来的结果。
 //   python demo/build_demo.py <照片目录>
 // 金额按示例工价表(e2e/rates.example.csv)算,不是厂里的真价。
-import { ScannedPage } from '../types';
+import { Glossary, RateEntry, ScannedPage } from '../types';
 
 export const demoScannedPages: ScannedPage[] =
 [
@@ -1816,3 +1816,240 @@ export const demoScannedPages: ScannedPage[] =
     }
   }
 ] as unknown as ScannedPage[];
+
+/** 演示站没有后端,这两样平常由 /api/config 发来。 */
+export const demoRateTable: RateEntry[] =
+[
+  {
+    "id": "r_0ce67989",
+    "item": "Insulated bucket",
+    "itemRaw": "保温桶",
+    "unit": "—",
+    "unitRaw": "",
+    "rateKeyName": "size",
+    "rate": 1.0,
+    "confirmed": true,
+    "description": "保温桶"
+  },
+  {
+    "id": "r_9303991f",
+    "item": "Dog cover",
+    "itemRaw": "狗罩",
+    "unit": "L",
+    "unitRaw": "L",
+    "rateKeyName": "size",
+    "rate": 3.5,
+    "confirmed": true,
+    "description": "狗罩 L"
+  },
+  {
+    "id": "r_03c0f0d6",
+    "item": "Dog cover",
+    "itemRaw": "狗罩",
+    "unit": "M",
+    "unitRaw": "M",
+    "rateKeyName": "size",
+    "rate": 2.5,
+    "confirmed": true,
+    "description": "狗罩 M"
+  },
+  {
+    "id": "r_aabe5361",
+    "item": "Dog cover",
+    "itemRaw": "狗罩",
+    "unit": "S",
+    "unitRaw": "S",
+    "rateKeyName": "size",
+    "rate": 1.5,
+    "confirmed": true,
+    "description": "狗罩 S"
+  },
+  {
+    "id": "r_6f20a4ee",
+    "item": "Dog cover",
+    "itemRaw": "狗罩",
+    "unit": "X",
+    "unitRaw": "X",
+    "rateKeyName": "size",
+    "rate": 5.0,
+    "confirmed": true,
+    "description": "狗罩 X"
+  },
+  {
+    "id": "r_e0d15ecf",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "100×190",
+    "unitRaw": "100×190",
+    "rateKeyName": "size",
+    "rate": 0.6,
+    "confirmed": true,
+    "description": "防潮垫 100×190"
+  },
+  {
+    "id": "r_c6272d2d",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "110×200",
+    "unitRaw": "110×200",
+    "rateKeyName": "size",
+    "rate": 0.7,
+    "confirmed": true,
+    "description": "防潮垫 110×200"
+  },
+  {
+    "id": "r_4f5e43f3",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "120×200",
+    "unitRaw": "120×200",
+    "rateKeyName": "size",
+    "rate": 0.7,
+    "confirmed": true,
+    "description": "防潮垫 120×200"
+  },
+  {
+    "id": "r_fae9b365",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "150×220",
+    "unitRaw": "150×220",
+    "rateKeyName": "size",
+    "rate": 0.9,
+    "confirmed": true,
+    "description": "防潮垫 150×220"
+  },
+  {
+    "id": "r_77f5186f",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "70×190",
+    "unitRaw": "70×190",
+    "rateKeyName": "size",
+    "rate": 0.5,
+    "confirmed": true,
+    "description": "防潮垫 70×190"
+  },
+  {
+    "id": "r_63fbfd74",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "80×190",
+    "unitRaw": "80×190",
+    "rateKeyName": "size",
+    "rate": 0.5,
+    "confirmed": true,
+    "description": "防潮垫 80×190"
+  },
+  {
+    "id": "r_85babbe6",
+    "item": "Moisture mat",
+    "itemRaw": "防潮垫",
+    "unit": "90×190",
+    "unitRaw": "90×190",
+    "rateKeyName": "size",
+    "rate": 0.6,
+    "confirmed": true,
+    "description": "防潮垫 90×190"
+  },
+  {
+    "id": "r_0cbf1c20",
+    "item": "Snow guard",
+    "itemRaw": "雪挡",
+    "unit": "002",
+    "unitRaw": "002",
+    "rateKeyName": "size",
+    "rate": 1.2,
+    "confirmed": true,
+    "description": "雪挡 002"
+  },
+  {
+    "id": "r_42df6212",
+    "item": "Snow guard",
+    "itemRaw": "雪挡",
+    "unit": "003",
+    "unitRaw": "003",
+    "rateKeyName": "size",
+    "rate": 1.2,
+    "confirmed": true,
+    "description": "雪挡 003"
+  },
+  {
+    "id": "r_010b8c2e",
+    "item": "Car seat pad",
+    "itemRaw": "毛垫",
+    "unit": "set",
+    "unitRaw": "套",
+    "rateKeyName": "unit",
+    "rate": 1.2,
+    "confirmed": true,
+    "description": "毛垫 按单位计价:套"
+  },
+  {
+    "id": "r_de884e4c",
+    "item": "Car seat pad",
+    "itemRaw": "毛垫",
+    "unit": "square pad",
+    "unitRaw": "方",
+    "rateKeyName": "unit",
+    "rate": 0.3,
+    "confirmed": true,
+    "description": "毛垫 按单位计价:方"
+  },
+  {
+    "id": "r_8c42fc21",
+    "item": "Car seat pad",
+    "itemRaw": "毛垫",
+    "unit": "long pad",
+    "unitRaw": "条",
+    "rateKeyName": "unit",
+    "rate": 0.6,
+    "confirmed": true,
+    "description": "毛垫 按单位计价:条"
+  }
+] as unknown as RateEntry[];
+
+export const demoGlossary: Glossary =
+{
+  "item": {
+    "防潮垫": "Moisture mat",
+    "狗罩": "Dog cover",
+    "雪挡": "Snow guard",
+    "防尘罩": "Dust cover",
+    "保温桶": "Insulated bucket",
+    "毛垫": "Car seat pad"
+  },
+  "colour": {
+    "黑": "Black",
+    "黑色": "Black",
+    "白": "White",
+    "白色": "White",
+    "灰": "Grey",
+    "灰色": "Grey",
+    "红": "Red",
+    "红色": "Red",
+    "黄": "Yellow",
+    "黄色": "Yellow",
+    "蓝": "Navy",
+    "蓝色": "Navy",
+    "绿": "Green",
+    "绿色": "Green",
+    "紫": "Purple",
+    "紫色": "Purple",
+    "粉": "Pink",
+    "粉色": "Pink",
+    "咖": "Coffee",
+    "咖色": "Coffee",
+    "米": "Natural",
+    "米色": "Natural",
+    "卡其黄": "Khaki",
+    "卡其黄色": "Khaki"
+  },
+  "unit": {
+    "套": "set",
+    "方": "square pad",
+    "条": "long pad",
+    "张": "sheet",
+    "个": "pc"
+  }
+};

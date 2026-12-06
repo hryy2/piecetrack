@@ -135,28 +135,84 @@ export function rowNeedsReview(row: RecognitionRow, threshold?: number): boolean
  * because changing a size changes somebody's pay. It now returns undefined and the row is
  * marked unpriced.
  */
+/**
+ * 查价的键:**账上原本的中文优先**,没有才退回显示值。
+ *
+ * 以前一律拿 `value` 查。`value` 是服务端按界面语言译过的显示名,
+ * 而工价表也是同一个函数译的 —— 两边碰巧一致,所以一直没出事。
+ * 人一动手改就不一致了:他手里是中文的纸,写进去的是中文,
+ * 而表上挂的是英文,**整行立刻变成「没有工价」**。
+ *
+ * 种子数据和手工加的行没有 `raw`,只有英文,所以下面比的时候
+ * 两种键都认(`itemRaw` 或 `item`)—— 这不是宽容,是因为确实存在
+ * 两种形状的行,而中英文名不会互相撞上。
+ */
+const key = (f: { value?: string | number; raw?: string } | undefined) =>
+  String(f?.raw ?? f?.value ?? '').trim().toLowerCase();
+
+/**
+ * 这一行是多少件。账上数量是用 `+` 连起来写的(`26+26+16`),不是一个数。
+ *
+ * 以前这里是 `Number(fields.qty.value)`,对 `26+26+16` 得 NaN。一直没出事,
+ * 是因为服务端算好的金额在前面就返回了,这段代码只有种子数据会走到,
+ * 而种子数据的 qty 本来就是数字。人一改行、金额要重算,它立刻就暴露:
+ * 改一个颜色(根本不影响价钱),金额变成「数量读不出来」。
+ *
+ * 服务端那边 `数量` 已经加好了,所以字段本身解不开时退回用它。
+ */
+function readQty(row: RecognitionRow): number | null {
+  const s = String(row.fields['qty']?.value ?? '').trim();
+  if (s) {
+    const parts = s.split('+').map(x => Number(x.trim()));
+    if (parts.length > 0 && parts.every(n => Number.isFinite(n))) {
+      return parts.reduce((a, b) => a + b, 0);
+    }
+  }
+  const served = (row as RecognitionRow & { qty?: number | null }).qty;
+  return typeof served === 'number' && Number.isFinite(served) ? served : null;
+}
+
 export function matchRate(row: RecognitionRow, rateTable: RateEntry[]): RateEntry | undefined {
-  const itemVal = String(row.fields['item']?.value || '').trim().toLowerCase();
-  const sizeVal = String(row.fields['size']?.value || '').trim().toLowerCase();
-  const unitVal = String(row.fields['unit']?.value || '').trim().toLowerCase();
-  const colourVal = String(row.fields['colour']?.value || '').trim().toLowerCase();
+  const itemVal = key(row.fields['item']);
+  const sizeVal = key(row.fields['size']);
+  const unitVal = key(row.fields['unit']);
+  const colourVal = key(row.fields['colour']);
   if (!itemVal) return undefined;
 
-  const eq = (a: string | undefined, b: string) => (a ?? '').trim().toLowerCase() === b;
+  const norm = (a: string | undefined) => (a ?? '').trim().toLowerCase();
+  /** 这一行的键和工价表这一条对得上吗:没译过的和译过的,哪个对上都算。 */
+  const hit = (raw: string | undefined, shown: string | undefined, want: string) =>
+    norm(raw) === want || norm(shown) === want;
+
+  const isItem = (r: RateEntry, want: string) => hit(r.itemRaw, r.item, want);
+  const isSecond = (r: RateEntry, want: string) => hit(r.unitRaw, r.unit, want);
 
   // Colour never sets the price on its own, but an explicit colour row wins if one exists.
   if (colourVal) {
-    const m = rateTable.find(r => eq(r.item, itemVal) && eq(r.unit, unitVal) && eq(r.colour, colourVal));
+    const m = rateTable.find(
+      r => isItem(r, itemVal) && isSecond(r, unitVal) && norm(r.colour) === colourVal
+    );
     if (m) return m;
   }
-  // The second key is a size on the product ledger and a unit on the colour ledger.
-  // The service puts whichever applies in `unit`; see rateKeyName in /api/config.
-  const second = sizeVal || unitVal;
-  const m = rateTable.find(r => eq(r.item, itemVal) && eq(r.unit, second));
-  if (m) return m;
+  // 下面这两步是 `rates.rate_of` 的同一个顺序,照搬,不要自己发明一套:
+  //   1. RATE[(品类, 规格 or "")]  —— 规格为空就是「这个品类不分规格」
+  //   2. 查不到再 RATE_UNIT[(品类, 单位)]
+  // 服务端算工资走的是它,界面上人改完之后重算走的是这里。
+  // 两边顺序不一样,就会出现「服务端有价、界面说没价」这种只在改过的行上
+  // 才冒出来的差异 —— 查起来要命。
+  //
+  // ⚠️ 第 1 步里「规格为空」以前查的是 `r.unit === ''`,**永远不成立**:
+  // 服务端把空规格显示成「—」(空着不好看),于是保温桶这种不分规格的
+  // 品类在前端一条都匹配不上。`unitRaw` 装的才是真的空字符串。
+  // 种子数据没有 `unitRaw`,所以退回看 `unit` —— 不能只看 unitRaw,
+  // 那样每一条种子行都会被当成「没有第二个键」。
+  const noSecond = (r: RateEntry) => (r.unitRaw ?? r.unit ?? '').trim() === '';
+  const byFirstKey = rateTable.find(r =>
+    isItem(r, itemVal) && (sizeVal ? isSecond(r, sizeVal) : noSecond(r))
+  );
+  if (byFirstKey) return byFirstKey;
 
-  // A product that genuinely has no second key (its rate row carries an empty one).
-  if (!second) return rateTable.find(r => eq(r.item, itemVal) && (r.unit ?? '').trim() === '');
+  if (unitVal) return rateTable.find(r => isItem(r, itemVal) && isSecond(r, unitVal));
   return undefined;
 }
 
@@ -187,7 +243,17 @@ export function calculateRowAmount(row: RecognitionRow, rateTable: RateEntry[]):
   if (served.void) {
     return { rate: null, amount: null, unpriced: true, reason: 'Struck out on the page' };
   }
-  if (served.amount !== undefined) {
+  // ⚠️ 人改过这一行,服务端那个金额就**作废**了。
+  //
+  // 服务端的金额是照**它读出来的那些字**算的。人把品类或单位改掉之后,
+  // 那个数字描述的是一行已经不存在的记录 —— 而界面照旧显示它,
+  // 一声不响。实测:把单位从「套」改成「条」,金额仍是 ¥66.00,
+  // 正确值 ¥24.75。改一格字,钱不动,没有任何提示。
+  //
+  // 改完按本地工价表重算。那张表就是服务端发来的同一张(`/api/config`),
+  // 不是第二份真相;算不出来就返回 null 转人工,不会悄悄给个价。
+  const edited = Object.values(row.fields).some(f => f?.isEdited);
+  if (!edited && served.amount !== undefined) {
     return served.amount === null
       ? { rate: null, amount: null, unpriced: true, reason: served.explain ?? 'Not priced by the rate card' }
       : { rate: served.rate ?? null, amount: served.amount, unpriced: false };
@@ -197,8 +263,8 @@ export function calculateRowAmount(row: RecognitionRow, rateTable: RateEntry[]):
   if (!matched) {
     return { rate: null, amount: null, unpriced: true, reason: 'No rate for this item and size' };
   }
-  const qtyVal = Number(row.fields['qty']?.value);
-  if (!Number.isFinite(qtyVal)) {
+  const qtyVal = readQty(row);
+  if (qtyVal === null) {
     return { rate: matched.rate, amount: null, matchedRate: matched, unpriced: true,
              reason: 'Quantity not readable' };
   }

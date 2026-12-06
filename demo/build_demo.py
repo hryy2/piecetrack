@@ -112,14 +112,29 @@ def build(src_dir: pathlib.Path) -> None:
         print(f"  {name}  {key}  {len(page['rows'])} 行, 标记 {flagged} 格, "
               f"质量门槛 {'通过' if ok else '拦下'}")
 
+    # 工价表和词汇表也一起写出去。
+    #
+    # 演示站是静态的,没有后端可问,所以这两样平常由 `/api/config` 发的东西
+    # 在那儿是空的。空着会出事:页面数据里的键是**中文**(账上原本写的),
+    # 而界面自带的示例工价表只有英文名 —— 人在演示站上改一格,立刻变成
+    # 「查不到工价」。词汇表空着,底下那行英文小字也会消失。
+    # 这里写出去的是**示例**工价表(上面的闸门已经确认过),不是厂里的真价。
+    rate_table = adapter.rate_table("en")
+    glossary = adapter.glossary("en")
+
     ts = ROOT / "web" / "src" / "mock" / "demoPages.ts"
     ts.write_text(
         "// 自动生成,不要手改 —— 改了就不再是流水线真跑出来的结果。\n"
         "//   python demo/build_demo.py <照片目录>\n"
         "// 金额按示例工价表(e2e/rates.example.csv)算,不是厂里的真价。\n"
-        "import { ScannedPage } from '../types';\n\n"
+        "import { Glossary, RateEntry, ScannedPage } from '../types';\n\n"
         "export const demoScannedPages: ScannedPage[] =\n"
-        + json.dumps(pages, ensure_ascii=False, indent=2) + " as unknown as ScannedPage[];\n",
+        + json.dumps(pages, ensure_ascii=False, indent=2) + " as unknown as ScannedPage[];\n\n"
+        "/** 演示站没有后端,这两样平常由 /api/config 发来。 */\n"
+        "export const demoRateTable: RateEntry[] =\n"
+        + json.dumps(rate_table, ensure_ascii=False, indent=2) + " as unknown as RateEntry[];\n\n"
+        "export const demoGlossary: Glossary =\n"
+        + json.dumps(glossary, ensure_ascii=False, indent=2) + ";\n",
         encoding="utf-8")
     print(f"\n写出 {ts.relative_to(ROOT)} 和 {len(PAGES)} 张图到 web/public/demo/")
 

@@ -4,6 +4,7 @@ import {
   CurrencyConfig,
   DateFormat,
   FieldDefinition,
+  Glossary,
   HistoryPeriod,
   PeriodConfig,
   RateEntry,
@@ -17,6 +18,7 @@ import {
   initialCurrency,
   initialDateFormat,
   initialFieldDefinitions,
+  initialGlossary,
   initialHistoryPeriods,
   initialPeriod,
   initialRateTable,
@@ -190,6 +192,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [period, setPeriod] = useState<PeriodConfig>(initialPeriod);
   const [fieldDefinitions, setFieldDefinitions] = useState<FieldDefinition[]>(initialFieldDefinitions);
   const [rateTable, setRateTable] = useState<RateEntry[]>(initialRateTable);
+  /**
+   * 中文 → 界面显示名,服务端发来(`/api/config`)。
+   *
+   * 服务没起、或者静态演示站没有后端时它是空的:查不到就原样显示,
+   * 不编一个译名出来。宁可少一行小字,也不要显示一个服务端其实不认的词。
+   */
+  const [glossary, setGlossary] = useState<Glossary>(initialGlossary);
   const [ocrLanguage, setOcrLanguage] = useState<'en' | 'zh'>('zh');
   const [confidenceThreshold, setConfidenceThreshold] = useState<number>(DEFAULT_CONFIDENCE_THRESHOLD);
 
@@ -210,7 +219,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (import.meta.env.VITE_DEMO === '1' && !import.meta.env.VITE_API_BASE) return;
     let cancelled = false;
     getConfig('product', 'en')
-      .then(cfg => { if (!cancelled) setRateTable(toRateEntries(cfg)); })
+      .then(cfg => {
+        if (cancelled) return;
+        setRateTable(toRateEntries(cfg));
+        setGlossary(cfg.glossary ?? {});
+      })
       .catch(() => { /* 服务没起:留着示例表,ScanStatusNotice 会告诉用户连不上 */ });
     return () => { cancelled = true; };
   }, []);
@@ -421,12 +434,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         const updatedRows = p.rows.map(r => {
           if (r.rowId !== rowId) return r;
+          // 人在对账屏上看到的、改的,都是**账上原本的中文** —— 他手里
+          // 拿的是中文的纸。所以写进 `raw`,英文那行当场由词汇表算出来。
+          //
+          // 以前这里只写 `value`,`raw` 整个丢掉。后果有两层:
+          //   · 底下那行英文小字直接消失,改完就再也对不上了
+          //   · 查价拿的是 `value`,而人写进去的是中文 —— 整行「没有工价」
+          // 根子是把译文当成了和原文并列的另一份数据。
+          // **译文是原文的函数**:只存原文,译文算出来。
+          const typed = String(newValue);
+          const shown = glossary[fieldKey]?.[typed] ?? typed;
           return {
             ...r,
             fields: {
               ...r.fields,
               [fieldKey]: {
-                value: newValue,
+                value: typeof newValue === 'number' ? newValue : shown,
+                raw: typed,
                 confidence: 1.0,
                 isEdited: true,
               },

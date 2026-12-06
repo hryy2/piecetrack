@@ -7,7 +7,7 @@
  * project is built to avoid.
  */
 
-import type { RecognitionRow, RateEntry } from '../types';
+import type { RecognitionRow, RateEntry, Glossary } from '../types';
 
 export const API_BASE =
   (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:8077';
@@ -143,6 +143,8 @@ export interface ServiceConfig {
     item: string;
     itemRaw: string;
     unit: string;
+    /** The second pricing key, untranslated — what the ledger actually says. */
+    unitRaw: string;
     /** 'size' or 'unit' — which key this row is actually keyed on. */
     rateKeyName: string;
     rate: number;
@@ -150,6 +152,8 @@ export interface ServiceConfig {
     description?: string;
   }>;
   rateKeyNote: string;
+  /** Chinese -> display name, per field. See adapter.glossary. */
+  glossary: Glossary;
   unconfirmedRates: number;
 }
 
@@ -171,6 +175,9 @@ export function toRateEntries(cfg: ServiceConfig): RateEntry[] {
     id: r.id,
     item: r.item,
     unit: r.unit,
+    // 查价用这两个,不用上面那两个显示名 —— 见 RateEntry.itemRaw。
+    itemRaw: r.itemRaw,
+    unitRaw: r.unitRaw,
     rate: r.rate,
     description: r.confirmed ? r.description : `${r.description ?? ''} (rate not yet confirmed)`.trim(),
   }));

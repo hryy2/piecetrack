@@ -127,6 +127,9 @@ def config(schema: str = "product", lang: str = "zh"):
             "fieldDefinitions": adapter.field_defs(P.LAYOUTS[key]["cols"], lang),
             "layout": {"key": key, "label": P.layout_label(key, lang)},
             "rateTable": adapter.rate_table(lang),
+            # 中文 → 显示名。前端改完一格要自己算出底下那行译文,
+            # 否则「改了中文,英文不跟着变」(见 adapter.glossary)。
+            "glossary": adapter.glossary(lang),
             "rateKeyNote": ("工价的键两本账不一样:产品账 = 品类 × 规格,"
                             "颜色账 = 单位。RateEntry.unit 槽位装的是"
                             "「第二计价键」,看 rateKeyName 字段"),

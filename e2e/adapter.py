@@ -44,6 +44,31 @@ def display(field, v, lang):
             "COLOR": lambda x: _en(x, COLOR_EN),
             "UNIT": lambda x: _en(x, UNIT_EN)}.get(field, lambda x: x)(v)
 
+def glossary(lang):
+    """中文 → 界面显示名,**整张表发给前端**。
+
+    为什么前端需要它:对账那一屏显示的是账上原本的中文,英文是底下那行小字。
+    人改一格的时候改的是中文(他手里拿着的是中文的纸),而译名在这之前
+    只活在本文件里 —— 前端拿不到,于是改完之后那行小字要么停在旧译名上,
+    要么整个消失。**译文是中文的函数,不是和中文并列的另一份数据**;
+    前端能算它,才谈得上「改了中文,英文跟着变」。
+
+    键要把 `_en` 认的两种写法都列出来(「蓝」和「蓝色」),但**规则仍然
+    只有 `_en` 一处** —— 这里只是把可能的输入喂给它,不重写那条去「色」的规则。
+    中文界面下 `display` 原样返回,于是这张表是恒等映射,前端算出
+    译文等于原文,小字那行自然不显示。
+    """
+    out = {}
+    for key, field, tbl in (("item", "ITEM", ITEM_EN),
+                            ("colour", "COLOR", COLOR_EN),
+                            ("unit", "UNIT", UNIT_EN)):
+        g = {}
+        for zh in tbl:
+            for form in (zh, zh + "色") if field == "COLOR" else (zh,):
+                g[form] = display(field, form, lang)
+        out[key] = g
+    return out
+
 # 转人工的原因要跟着界面语言走 —— 英文界面上弹中文提示没法看。
 # 这些字符串在 payroll.py 里产生,是给人读的,不是状态码。
 from payroll import MSG as _MSG          # 原文从 payroll 来,不手打
@@ -114,19 +139,25 @@ def field_defs(schema, lang="zh"):
 
 def rate_table(lang="zh"):
     """前端的 RateEntry[]。注意 `unit` 槽位装的是「第二计价键」,
-    产品账里那是规格不是单位 —— 用 rateKeyName 说明。"""
+    产品账里那是规格不是单位 —— 用 rateKeyName 说明。
+
+    `itemRaw` / `unitRaw` 是**没译过**的键。前端查价必须拿它们对,
+    不能拿译名对:译名是显示用的,人改一格的时候写进去的是账上的中文。
+    拿译名当键,一改就查不到价,整行变成「没有工价」。
+    """
     from rates import RATE, RATE_UNIT, STATUS
     out = []
     for (item, size), p in sorted(RATE.items()):
         out.append({"id": f"r_{hashlib.md5(f'{item}|{size}'.encode()).hexdigest()[:8]}",
                     "item": display("ITEM", item, lang), "itemRaw": item,
-                    "unit": size or "—", "rateKeyName": "size",
+                    "unit": size or "—", "unitRaw": size,
+                    "rateKeyName": "size",
                     "rate": p, "confirmed": STATUS.get((item,size),"guess")=="confirmed",
                     "description": f"{item} {size}".strip()})
     for (item, u), p in sorted(RATE_UNIT.items()):
         out.append({"id": f"r_{hashlib.md5(f'{item}|{u}'.encode()).hexdigest()[:8]}",
                     "item": display("ITEM", item, lang), "itemRaw": item,
-                    "unit": display("UNIT", u, lang),
+                    "unit": display("UNIT", u, lang), "unitRaw": u,
                     "rateKeyName": "unit", "rate": p,
                     "confirmed": STATUS.get((item,u),"guess")=="confirmed",
                     "description": f"{item} 按单位计价:{u}"})
