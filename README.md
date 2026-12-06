@@ -265,8 +265,11 @@ The same principle runs through the rest:
 
 - **The price written on the page never computes a wage.** It only cross-checks the rate card. Writing
   the price down is redundant, and the redundancy is the point: the first run against the real rate card
-  flagged **21 rows** where page and card disagree. Whether those are an old price or a copying mistake
-  is a question for the workshop, not something to resolve by picking one.
+  flagged **21 rows** where page and card disagree, and the system refused to price them rather than
+  picking a side. **They turned out to be a transcription error** — the rate charged to the buyer had
+  been copied into the ledger in place of the rate paid to the worker. Settling them from the card,
+  which is what the design already does, is correct. Had the page's price been used to compute wages,
+  21 rows would have paid out at the wrong rate with nothing to show for it.
 - A product whose characters the model lacks is dropped from the candidate list automatically.
 - A date is left blank rather than invented when the month reads as `96`.
 - The layout detector refuses rather than guesses, and says *which* kind of doubt it has — see below.
@@ -482,10 +485,11 @@ licensed contains digits only.
 - **Not validated in production.** The ledger format is not in daily use at the workshop yet. Every
   page measured so far was written to order, which is not the same thing — and a page total is still
   wrong until a person has worked the review queue.
-- Written prices disagree with the rate card on 21 rows. An old price or a copying mistake is a
-  question for the workshop; the system refuses to price those rows until it is settled. *(The two
-  missing sizes that were listed here turned out not to exist — a transcription slip, now corrected in
-  the rate card.)*
+- Two findings that started life on this list have since been settled with the workshop, and both were
+  transcription errors rather than anything about the ledger: two sizes that appeared nine times do not
+  exist, and the 21 rows where the written price disagrees with the card were the buyer's rate copied
+  in place of the worker's. Both are corrected in the rate card. **Neither was found by reading the
+  code — both came from the system refusing to resolve a disagreement on its own.**
 - A page photographed at an angle is refused. Deskewing takes out rotation, not perspective.
 - Case cannot be recovered from isolated cells, because writers fill the box whatever the case. It
   needs line context.

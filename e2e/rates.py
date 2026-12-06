@@ -40,17 +40,32 @@ IS_EXAMPLE = PATH.endswith("rates.example.csv")
 # 「110×190」那种真规格反而被挤得更难吸对。
 RATE, RATE_UNIT, STATUS = {}, {}, {}
 SEEN_ONLY = set()      # 认得但没有工价 —— 读出来直接转人工
-HIST      = set()      # 历史单价:只进 PRICE 词表,不参与算钱
+# 账上出现过、但**不是工价**的数字。只进 PRICE 词表(不然那些格子读不出来),
+# 永远不参与算钱。
+#
+# ⚠️ 这个集合原来叫 HIST、标记写作 `!历史单价`,**那个名字是错的**。
+# 当时以为 0.45 和 1.5 是降价之前的旧工价,所以系统标出的 21 行
+# 「账上写的和工价表对不上」是一个悬而未决的生意问题。
+# 2026-12-06 问清楚了:`价格.docx` 就是真的**工人**工价,那 21 行是
+# 最初转录旧账本时**把给老板的价抄了上去**。不是降过价,是抄错了。
+#
+# 结论没变(账上的价永远不用来算钱,一律按工价表),但**名字得改对** ——
+# 一个错的名字会让下一个人据此做判断。这里要的语义是
+# 「这串数字在账上出现过,所以必须认得出来;它不是工价」。
+PAGE_ONLY = set()
+HIST      = PAGE_ONLY  # 旧名字,保留以免外部引用断掉
 
 def load(path=PATH):
     RATE.clear(); RATE_UNIT.clear(); STATUS.clear()
-    SEEN_ONLY.clear(); HIST.clear(); CODE_OF.clear()
+    SEEN_ONLY.clear(); PAGE_ONLY.clear(); CODE_OF.clear()
     with open(path, encoding="utf-8") as f:
         for row in csv.reader(f):
             if not row or not row[0].strip() or row[0].lstrip().startswith("#"): continue
             if row[0].strip() == "品类": continue
-            if row[0].strip() == "!历史单价":
-                HIST.add(_fmt(float(row[1]))); continue
+            # `!历史单价` 是这一行的旧标记,名字错了(见 PAGE_ONLY 的注释)。
+            # 两个都认,免得谁手上的 rates.csv 还是旧写法就读不进来。
+            if row[0].strip() in ("!账上出现", "!历史单价"):
+                PAGE_ONLY.add(_fmt(float(row[1]))); continue
             item, key = row[0].strip(), row[1].strip()
             raw = row[2].strip() if len(row) > 2 else ""
             st  = row[3].strip() if len(row) > 3 else "guess"
@@ -120,11 +135,11 @@ def _derive():
     # 6 列那本才写单价,所以词表只来自 RATE。
     # (把按单位计价的 1.0 / 0.8 混进来是错的:多出来的「1」是个一位数条目,
     #  什么都往它身上吸 —— 3 读成 1、2 读成 1。词表不是越全越好,是越贴越好。)
-    # 老账页上写的还是旧价,词表里没有就读不出来 -> 把历史单价也收进来。
+    # 账上出现过但不是工价的数字(见 PAGE_ONLY)也要收进词表,否则那些格子读不出来。
     # 它们只用来认字,算钱永远按上面的工价表。
     # 只有产品账(6 列)才写单价,所以词表只来自 RATE,不含按单位计价的那些。
     # (0.225 / 0.9 从来不会写在账上,放进词表只会多几个吸错的机会。)
-    PRICES = sorted({_fmt(p) for p in RATE.values()} | HIST, key=lambda s: (len(s), s))
+    PRICES = sorted({_fmt(p) for p in RATE.values()} | PAGE_ONLY, key=lambda s: (len(s), s))
     # 小数点读不出来 —— 它只有十来个像素高,被「碎片」筛子滤掉了,
     # 而把筛子放松到能留住它,线头就全回来了。
     # 可是给定这张工价表,小数点**不携带信息**:
