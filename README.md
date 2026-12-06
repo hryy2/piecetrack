@@ -1,34 +1,32 @@
 # PieceTrack
 
-Reads handwritten piece-rate production records from a photograph and turns them into a payroll settlement, with a human checking the parts the model is unsure about.
+PieceTrack reads handwritten piece-rate production records from photographs and prepares payroll settlements. A person reviews the fields the system cannot read with enough confidence.
 
-The character recognition model is trained on handwriting I collected and labelled myself. On writers
-the model had never seen it reads **92.5%** of Chinese characters and **86.7%** of Latin letters.
+The character recognition models were trained on handwriting I collected and labelled. On writers held out from training, the shipping Chinese model achieved **92.5% character accuracy**, and the Latin model achieved **86.7%**.
 
-Reading whole pages is the harder half. End to end — photograph in, wages out — on five pages written
-by people the model had never seen: **85.1% of cells correct, 5 of 5 pages row-aligned**, and 19% of
-cells cleared for auto-approval with no error among them. The rest are flagged for a person to check.
+For end-to-end testing, five pages written by people not used for training achieved **85.1% cell accuracy**, and all five pages were aligned correctly. **19% of cells passed the review threshold with no errors observed among them.** This result is based on five test pages and should not be treated as a production error rate. Other cells are sent for review.
 
-On pages written the way the ledger is really kept — crossings-out, cramped rows, corrections — it
-reads 69.1%, and **no confidence threshold is error-free there**. A page total is wrong until someone
-has worked the review queue. What the system is good at is saying which fields to look at.
+On deliberately messier pages, including crossings-out, cramped rows and corrections, cell accuracy was **69.1%**. No confidence threshold eliminated all errors on these pages, so the review step is still required.
 
 ---
-
-**If you only read one section:** [A fallback hides the thing it protects you
-from](#a-fallback-hides-the-thing-it-protects-you-from) — three faults that ran for months without
-raising an error, and what they had in common.
-
 | | |
 | --- | --- |
-| How the data was collected and checked | [Collecting the data](#collecting-the-data) · [Checking it before training](#checking-the-data-before-training-it) |
-| What the model scores and why that is the wrong number | [Evaluation](#evaluation) · [From accuracy to a product decision](#from-accuracy-to-a-product-decision) |
-| Reading a real page | [Constrained input as an error-correcting code](#constrained-input-as-an-error-correcting-code) · [Which ledger is this?](#which-ledger-is-this-read-the-heading-dont-guess-the-contents) |
-| What it refuses to do, and why | [Refusing to guess](#refusing-to-guess) · [Nothing that affects pay happens silently](#nothing-that-affects-pay-happens-silently) |
-| What went wrong | [Six bugs, one shape](#six-bugs-one-shape) · [Constraints can manufacture certainty](#constraints-can-manufacture-certainty) · [Things that did not work](#things-that-did-not-work) |
+| Data collection and quality checks | [Collecting the data](#collecting-the-data) · [Checking it before training](#checking-the-data-before-training-it) |
+| Model evaluation and review thresholds | [Evaluation](#evaluation) · [From accuracy to a product decision](#from-accuracy-to-a-product-decision) |
+| Reading a real page | [Using known values to constrain recognition](#using-known-values-to-constrain-recognition) · [Detecting the ledger layout](#detecting-the-ledger-layout-from-its-headings) |
+| Handling uncertain records | [Handling uncertain values](#handling-uncertain-values) · [Reviewing changes that affect pay](#reviewing-changes-that-affect-pay) |
+| Debugging and failed approaches | [Page segmentation issues](#page-segmentation-issues) · [Fallbacks and silent failure](#fallbacks-and-silent-failure) · [Confidence after vocabulary constraints](#confidence-after-vocabulary-constraints) · [Experiments that did not improve results](#experiments-that-did-not-improve-results) |
 | Where it stands | [Current status](#current-status) · [Running it](#running-it) |
 
 ---
+
+## Key features
+
+- Recognises handwritten Chinese characters, Latin letters, digits and symbols.
+- Reads records from photographed ledger pages and identifies rows and columns.
+- Uses the workshop's rate table to interpret products, sizes, units and prices.
+- Flags uncertain fields and records for manual review.
+- Prepares payroll results and supports CSV export through the web interface.
 
 ## The problem
 
@@ -42,7 +40,7 @@ A relative runs a small sewing workshop. Every worker keeps a notebook and write
 
 *(Illustrative lines in the workshop's own shorthand, not copied from a real notebook.)*
 
-At the end of the month the owner reads every notebook, adds it up by hand, and copies the totals into his own ledger. It takes a long time and it is easy to get wrong — and a mistake here is somebody's wages.
+At the end of the month, the owner reads each notebook, adds the quantities by hand and copies the totals into a separate ledger. This takes time and creates opportunities for errors in wage calculations.
 
 ### Why a general OCR does not solve it
 
@@ -70,7 +68,7 @@ enough to know the label — **nothing was annotated by hand**.
 | | |
 | --- | --- |
 | Samples | 6,174 |
-| Classes | 88 — 24 Chinese, 2 symbols (`×` `+`), 10 digits, 52 Latin. The shipping models cover 41 and 52 (see [Evaluation](#evaluation)) |
+| Classes | 88 collected classes: 24 Chinese characters, 2 symbols (`×` and `+`), 10 digits and 52 Latin letters. The Chinese recognition task uses 36 classes (the 24 characters, digits and symbols); the shipping model adds 5 more Chinese characters, for 41 total. The Latin model uses 52 classes. |
 | Writers | 19 (16 wrote the Chinese page, 11 the English page) |
 | Per Chinese character | 82 samples |
 | Per Latin letter | 61–62 samples |
@@ -104,8 +102,9 @@ a writer who lost their place; corner markers discarded because the size filter 
 on printed cells, which are twice a marker's size.
 
 Three of the four were heuristics tuned on one batch that broke on the next — the same shape as the
-[six bugs](#six-bugs-one-shape) in reading real pages, two months later. Every batch re-runs the
-checks, and every change to the detection logic re-runs the old batch as a regression test.
+[page segmentation issues](#page-segmentation-issues) in reading real pages, two months later. Every
+batch re-runs the checks, and every change to the detection logic re-runs the old batch as a
+regression test.
 
 ---
 
@@ -115,19 +114,19 @@ checks, and every change to the detection logic re-runs the old batch as a regre
 
 | | Train | Validation | Test |
 | --- | --- | --- | --- |
-| Chinese (36 classes) | 11 writers / 2,016 | 2 writers / 432 | **3 writers / 504** |
+| Chinese task (36 classes) | 11 writers / 2,016 | 2 writers / 432 | **3 writers / 504** |
 | Latin (52 classes) | 8 writers / 2,286 | 1 writer / 416 | **2 writers / 520** |
 
 Test writers were chosen to span both template versions and both collection rounds, so the score is not flattered by all of them happening to be the same batch of paper.
 
 | Model | Validation | Test (unseen writers) |
 | --- | --- | --- |
-| Chinese, 36 classes | 99.8% | **93.1%** |
-| Chinese, 41 classes *(shipping)* | 99.5% | **92.5%** |
+| Chinese task, 36 classes | 99.8% | **93.1%** |
+| Chinese task, 41 classes *(shipping)* | 99.5% | **92.5%** |
 | Latin, 52 classes | 93.3% | **86.7%** |
 | Latin, case-insensitive | — | **88.8%** |
 
-The five extra Chinese classes are products the original template never collected. Putting four to ten
+The five additional Chinese characters are used for product names that were not included in the original collection template. Putting four to ten
 samples of each into the model cost 2.8 points across every other class — too few samples to hold a
 class up, and enough to disturb what the rest share. Printing one more collection sheet and gathering
 48 samples each recovered almost all of it. **Those five classes have samples from a single writer, so
@@ -138,7 +137,7 @@ The gap between 99.8% and 93.1% is the cost of meeting a new hand. Both sets are
 
 Per-writer, Chinese: 91.7% / 95.8% / 92.4%. Reported separately because a single average hides the case this system fails in — one worker the model cannot read, whose pay is then wrong every month.
 
-### Augmentation: the setting that looked obviously right was wrong
+### Augmentation experiments
 
 | Augmentation | seed 0 | seed 1 | seed 2 | mean |
 | --- | --- | --- | --- | --- |
@@ -194,9 +193,7 @@ honest again:
 | 0.8 | 38% | 98.1% |
 | **0.9** | **19%** | **100%** |
 
-A confidence number that is never wrong about being confident is worth more than a higher average. The
-number measured on clean template cells was not transferable; it had to be re-measured where the system
-actually runs.
+The confidence threshold measured on clean template cells did not transfer directly to ledger pages. It had to be recalibrated using the images processed by the full pipeline.
 
 **And it has to be re-measured again on messier paper, where it is worse.** On pages written the way
 the ledger is really kept, 0.9 passes 28% of cells at 92.0% — **no threshold reaches zero errors
@@ -211,7 +208,7 @@ The section above measures isolated cells cut from a printed grid. A real ledger
 rules, uneven spacing, crossings-out, and characters that touch the lines. This was listed as the
 largest unknown in the project. It is now the part that works.
 
-### Constrained input as an error-correcting code
+### Using known values to constrain recognition
 
 A ledger contains no free text. A product is one of five; a dog cover's size is one of S/M/L/X; a price
 is one of a dozen values on the workshop's rate card. So the model is never asked *what character is
@@ -254,7 +251,7 @@ reading a few product cells both ways and counting how many land on a real produ
 recognisers' confidence scores are not comparable to each other, so counting is the only honest
 comparison available.
 
-### Refusing to guess
+### Handling uncertain values
 
 A size that appears on the ledger but is absent from the rate card is marked `seen`: it goes **into the
 vocabulary**, so it is read correctly, but **not into the price table**, so no wage is computed and the
@@ -274,7 +271,7 @@ The same principle runs through the rest:
 - A date is left blank rather than invented when the month reads as `96`.
 - The layout detector refuses rather than guesses, and says *which* kind of doubt it has — see below.
 
-### Which ledger is this? Read the heading, don't guess the contents
+### Detecting the ledger layout from its headings
 
 The ledger comes in three layouts: a product sheet, the same sheet without the price column, and a
 colour sheet where the product is written on the notebook's cover rather than in every row.
@@ -338,7 +335,7 @@ Laplacian variance for focus, 85th-percentile grey for exposure. The gate passes
 score below 65%, and every photograph it accepts scores at least 66.9%. It rejects a few usable
 photographs on purpose: asking for a retake costs less than getting someone's wages wrong.
 
-### Six bugs, one shape
+### Page segmentation issues
 
 Fixing these took the unseen-writer score from 36.5% to 79.5% in a day, with no change to the model.
 **Every one was a parameter or a coordinate tuned against my own test pages**, which happened not to
@@ -356,8 +353,7 @@ break on my handwriting:
   detected — and the rest stayed behind masquerading as text. Found in eight segments and chained, they
   all appear.
 
-The rule that came out of it: **any parameter written as a ratio deserves the question "does this
-denominator vary between people?"**
+This showed that parameters based on ratios need to account for differences in row spacing and handwriting between writers.
 
 I then made the same mistake twice more, in places I had not thought to look.
 
@@ -381,7 +377,7 @@ reads. Laplacian variance moves with resolution: the same page scores 43.4 at 40
 megapixels the phone had. It now scales the image first, so a photograph is judged the way the
 calibration judged one.
 
-### A fallback hides the thing it protects you from
+### Fallbacks and silent failure
 
 The three faults above have the same shape, and it is not the one I expected. Each was a place where,
 faced with something uncertain, I had added a fallback or a threshold instead of finding the signal
@@ -399,7 +395,7 @@ I do not think the conclusion is "never add a fallback" — several here are loa
 tried to tighten cost a page a row and had to go back. It is that a fallback should be **visible**
 when it fires, so "it still works" and "it works the way I think" stay distinguishable.
 
-### Nothing that affects pay happens silently
+### Reviewing changes that affect pay
 
 A crossed-out row means the work was cancelled and is not paid. Detecting the crossing-out is a
 hand-drawn line found among handwriting, so it will sometimes be wrong — and the original code
@@ -417,7 +413,7 @@ and leave the blank cell's confidence behind — and a blank reads as *certain*,
 sure there is nothing there. So one uncertain date was copied down three rows and arrived as certainty.
 A carried value is now no more confident than the cell it came from.
 
-### Constraints can manufacture certainty
+### Confidence after vocabulary constraints
 
 Months only run to 1–12, and the recogniser did not know that: a page with `11` in every row came back
 with `19`, `17`, `61`, `5`. Restricting the allowed digits by position — a two-digit month starts with
@@ -432,9 +428,9 @@ The fix is to read the cell a second time without the restriction. If the model'
 not a possible value, that disagreement is itself the evidence, and the confidence is capped low. Those
 cells now go to review rather than passing as certain.
 
-### Things that did not work
+### Experiments that did not improve results
 
-Reported because they cost real time and the negative results are the useful part.
+These experiments are included because they took time to investigate and did not improve the results.
 
 **Synthetic data from handwriting fonts made the model worse.** Font-pretraining then fine-tuning on
 real data scored 71.5% / 70.1% over two seeds, against 75.0% / 75.7% for real data alone. Fonts are
@@ -460,8 +456,8 @@ licensed contains digits only.
   of whoever wrote them and are checked against the split before use. Labelling them as a new writer
   would have leaked silently the next time the split changed, and leakage only ever makes a score look
   better.
-- **Five pages written by family members are test-only, never training** — the project's only
-  measurement of an unseen writer on a real page.
+- **Five pages written by family members are test-only, never training**. They provide the project's
+  end-to-end measurement on pages from writers held out of model training.
 - **Two seeds before reporting any improvement.** Seed spread on the end-to-end score is about 1.1
   points; anything smaller is not a result.
 - Pages written in a deliberately messy style — crossings-out, cramped rows — score 69.1% against the
@@ -471,18 +467,18 @@ licensed contains digits only.
 
 ## Current status
 
-**Working:**
+**Implemented and tested:**
 - Both extraction pipelines, on all 125 sheets
 - Both trained models, reproducible from the committed checkpoints
 - The evaluation and quality-control tooling
 - Real-page segmentation, the rules layer, the rate table, the photo-quality gate
-- The HTTP service and the web interface, wired together: a photograph uploaded in the browser is read
-  by `e2e/api.py` and comes back as rows to review
+- The HTTP service and web interface are connected: a photograph uploaded in the browser is processed
+  by `e2e/api.py` and returned as rows for review
 - Recognition runs on **onnxruntime, 67MB** — the exported model needs no torch, so the service fits a
   free instance. The two backends were compared on 261 crops cut from real pages: no character differs
   and no field crosses the review threshold
 
-**Not done:**
+**Limitations and remaining work:**
 - **Not validated in production.** The ledger format is not in daily use at the workshop yet. Every
   page measured so far was written to order, which is not the same thing — and a page total is still
   wrong until a person has worked the review queue.
@@ -498,11 +494,7 @@ licensed contains digits only.
 
 ## Why train a model instead of calling a cloud API
 
-For a product shipping tomorrow, benchmarking against a hosted document-understanding API would be the
-right first move, and using it if it won. Two reasons this one is trained here anyway: the character
-set is closed at 41 classes, so a small model runs offline on cheap hardware in a workshop with poor
-connectivity; and building the pipeline end to end — collection, labelling, training, evaluation — was
-the point.
+For a product that needed to ship immediately, I would first benchmark a hosted document-understanding API and use it if it performed better. I trained a model for this project for two reasons. The character set is limited to 36 classes for the Chinese task — 41 in the shipping model — and 52 Latin classes, so a small model can run offline on low-cost hardware. I also wanted to build and evaluate the full pipeline, from data collection and labelling to training and deployment.
 
 That first reason only became true when the model was exported to ONNX. 292k parameters and 1.2MB of
 weights had been dragging 1170MB of torch behind them, which does not fit on the cheap hardware the
