@@ -246,17 +246,44 @@ def hspan(bw, ys, frac=0.6):
 
     横线横贯整张表,而且检得准(这些页上十几条),用它定横向范围更直接。
     取各条线端点的中位数,不取极值:个别线会画出头或者没画到边。
+
+    ⚠️ **跑到画面边上的端点要扔掉,不能算进中位数。**
+
+    那种端点是**被画框截断的**,不是线在那里结束 —— 它关于表格有多宽
+    一个字都没说。照片里纸没占满画幅时(桌面、阴影),暗背景会和横线连成
+    一片,扫描一路跑到 x=0 或 x=W-1。
+
+    real4_update/9.jpg:十条横线的右端点是
+    `1199 1185 1188 1197 1199 1199 1199 | 1069 1081 1082`。
+    后三条是纸上真正的右边框(~1075),前七条全是画面边缘(W=1200)。
+    中位数取成 1192,于是:`vcols` 多认出一条"竖线",列数 8≠7,
+    `pick_columns` 退回按空白切,整页列错位 —— 六个格子读成空、
+    置信度 1.0,而纸上明明写着「雪挡」和单价。
+
+    扔掉被截断的那几个,中位数回到 1081,一切归位。
+    **中位数只和它的样本一样可靠;样本里混着截断值,它就是个被污染的数。**
+    (这是「照片的边不是纸的边」第三次出现 —— 前两次在 anchor 和 rectify。)
     """
     if not ys: return None
+    W = bw.shape[1]
+    edge = max(2, int(W * 0.004))                     # 贴着画幅算截断
     L, R = [], []
     for y in ys:
         band = bw[max(0, y-2):y+3]
         if band.size == 0: continue
         col = band.max(0)
         nz = np.flatnonzero(col > 0)
-        if len(nz) < bw.shape[1] * 0.3: continue      # 太短的不是横贯线
-        L.append(int(nz[0])); R.append(int(nz[-1]))
-    if len(L) < max(2, int(len(ys) * frac)): return None
+        if len(nz) < W * 0.3: continue                # 太短的不是横贯线
+        a, b = int(nz[0]), int(nz[-1])
+        if a > edge:          L.append(a)             # 没被左边框截断才算数
+        if b < W - 1 - edge:  R.append(b)
+    # 门槛是「没被截断的端点够不够多」,不是「大多数线没被截断」。
+    # 被截断的是**缺失数据**,不是反面证据 —— 要是按后者算,
+    # 背景碰到了多数横线的页子就整个没有结论了(real4_update/9 正是:
+    # 10 条里 7 条右端被截断,够用的只有 3 条,但那 3 条一致得很:1069/1081/1082)。
+    # 三个足够取一个不被单点带偏的中位数;两个不够。
+    if min(len(L), len(R)) < max(3, int(len(ys) * frac) if frac >= 1 else 3):
+        return None
     return int(np.median(L)), int(np.median(R))
 
 
