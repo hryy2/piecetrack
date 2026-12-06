@@ -575,6 +575,15 @@ The 6,174 crops are not committed — they are 56MB of small images that nobody 
 are available from the `dataset-v2` release; unpack them to `pt/crops/`. The contact sheets in `qa/`
 show the whole dataset at a glance.
 
+## Licence
+
+Code is MIT (`LICENSE`). The handwriting dataset and the models trained on it are CC BY 4.0
+(`DATA-LICENSE.md`).
+
+Three of the four public datasets this project could not use were ruled out on licensing — two
+non-commercial, one with no licence stated at all — and a workshop computing real wages is commercial
+use. Having been stopped by both of those, releasing this one under either would be strange.
+
 ## Privacy and the workshop's data
 
 Real notebooks carry workers' names and wages. Nothing identifying a real person appears in this
