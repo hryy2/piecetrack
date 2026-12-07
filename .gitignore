@@ -1,25 +1,25 @@
-# ---- 不进仓库的东西 ----
-# 厂里的真实工价表(经营数据)。仓库里只有 rates.example.csv。
+# ---- 敏感数据和本地文件 ----
+# 真实工价表（经营数据），仓库仅保留示例文件
 e2e/rates.csv
 
 # 真实账本的逐格转录(经营数据),见 truth/README.md
 truth/pages.py
 truth/family.py
 
-# 真实账本照片。旧账第一页上有工人真名。
+# 真实账本照片（包含个人信息）
 *.jpg
 *.jpeg
 !qa/*.jpg
 !spec/*.jpg
-# 演示站的三页:
-#   1. **颜色账**(月 日 数量 单位 颜色)—— 整本不写单价。
-#      产品账的照片第六列写着厂里的真工价,**贴到公网就等于把工价表发出去**,
-#      而且光靠换工价表挡不住,泄露在照片本身。
-#   2. 本人写的页。
-# demo/build_demo.py 里有一道闸:版式带 PRICE 列就直接报错退出。
+
+# 演示图片白名单。
+# 仅允许作者本人手写的颜色账页面，且不得包含单价。
+# 产品账照片包含真实工价，不能用于公开演示。
+# 其他书写者的页面保留为独立测试集，不纳入演示。
+# demo/build_demo.py 会检查页面版式，发现 PRICE 列时直接退出。
 !web/public/demo/*.jpg
 
-# 字块数据集走 GitHub Release,不进 git
+# 字块数据集通过 GitHub Releases 分发
 crops/
 supcrops/
 realcrops/
@@ -41,4 +41,5 @@ web/dist/
 
 # 评估脚本的输出
 out/
+
 docs/
