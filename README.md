@@ -10,7 +10,7 @@ The character recognition models were trained on handwriting I collected and lab
 
 For end-to-end testing, five pages written by people not used for training achieved **85.1% cell accuracy**, and all five pages were aligned correctly. **19% of cells passed the review threshold with no errors observed among them.** This result is based on five test pages and should not be treated as a production error rate. Other cells are sent for review.
 
-On deliberately messier pages, including crossings-out, cramped rows and corrections, cell accuracy was **69.1%**. No confidence threshold eliminated all errors on these pages, so the review step is still required.
+On deliberately messier pages, including crossings-out, cramped rows and corrections, cell accuracy was **77.8%**. No confidence threshold eliminated all errors on these pages, so the review step is still required.
 
 ---
 | | |
@@ -467,7 +467,7 @@ licensed contains digits only.
   end-to-end measurement on pages from writers held out of model training.
 - **Two seeds before reporting any improvement.** Seed spread on the end-to-end score is about 1.1
   points; anything smaller is not a result.
-- Pages written in a deliberately messy style — crossings-out, cramped rows — score 69.1% against the
+- Pages written in a deliberately messy style — crossings-out, cramped rows — score 77.8% against the
   85.1% above. **How** someone writes matters as much as **who**.
 
 ---
