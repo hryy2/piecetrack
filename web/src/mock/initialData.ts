@@ -9,7 +9,7 @@ import {
   ScannedPage,
   WorkerProfile,
 } from '../types';
-import { demoGlossary, demoRateTable, demoScannedPages } from './demoPages';
+import { demoFieldDefs, demoGlossary, demoRateTable, demoScannedPages } from './demoPages';
 
 /** 演示站的页:**真流水线跑出来的**,只是提前跑好存成了文件。
  *
@@ -36,7 +36,19 @@ export const initialPeriod: PeriodConfig = demoMode
   : { cadence: 'monthly', monthName: 'August', year: 2026,
       startDate: '2026-08-01', endDate: '2026-08-31', dueDate: '10 Aug 2026' };
 
-export const initialFieldDefinitions: FieldDefinition[] = [
+/**
+ * 字段定义。**真正的那一份在后端**(`adapter.field_defs`,按版式生成),
+ * 服务一答就把这里整个换掉;演示站没有服务,所以直接带上生成好的那份。
+ *
+ * 下面这个数组只剩一个用处:本地开发时服务还没应答的那一两秒。
+ *
+ * ⚠️ 这里原来手打了一份颜色下拉表,和 `adapter.COLOR_EN` 重复。
+ * 平常被服务端覆盖,所以两边不一致**看不出来** —— 把「蓝」的译名从
+ * Navy 改成 Blue 时差点漏掉它,接着改「米」「咖」又得再同步一遍。
+ * 同一份事实两个出处,正是教训六:连着两次手动同步,就该删掉一处,
+ * 而不是再写一行注释提醒自己。颜色选项现在只从后端来。
+ */
+export const initialFieldDefinitions: FieldDefinition[] = demoMode ? demoFieldDefs : [
   {
     id: 'f_date',
     name: 'Date',
@@ -62,16 +74,9 @@ export const initialFieldDefinitions: FieldDefinition[] = [
     name: 'Colour',
     key: 'colour',
     type: 'select',
-    // 颜色账上实际出现过的颜色。Emerald / Olive 是脚手架带来的,
-    // 账本上没有,模型也不认得 —— 留在下拉框里只会让人以为能选。
-    //
-    // ⚠️ 这是**手打的第二份颜色表**(第一份在 adapter.COLOR_EN),又是教训六。
-    // 平常服务端会用 field_defs 把它整个换掉,所以两边不一致也看不出来:
-    // 把「蓝」的译名从 Navy 改成 Blue 时,这里差点就被漏下。
-    // 现在只在**服务没起**的时候用得到它,真要去掉得让演示站也带一份
-    // field_defs —— 记在待办里,别在这次顺手改。
-    options: ['Black', 'White', 'Grey', 'Red', 'Yellow', 'Blue', 'Green',
-              'Purple', 'Pink', 'Coffee', 'Natural', 'Khaki'],
+    // 颜色列表**不在这里写**(见本文件顶上那段)。服务端答之前下拉框是空的,
+    // 那一两秒里空着,好过摆一份随时会和后端走散的旧表。
+    options: [],
     isRateKey: false,
     category: 'recognition',
     required: false,
@@ -216,7 +221,7 @@ export const initialScannedPages: ScannedPage[] = demoMode ? demoScannedPages : 
         fields: {
           date: { value: '2026-08-01', confidence: 0.93 },
           item: { value: 'Car seat pad', confidence: 0.99 },
-          colour: { value: 'Coffee', confidence: 0.71 },
+          colour: { value: 'Coffee brown', confidence: 0.71 },
           qty: { value: 70, confidence: 0.58 },
           unit: { value: 'long pad', confidence: 0.92 },
         },
@@ -315,7 +320,7 @@ export const initialHistoryPeriods: HistoryPeriod[] = [
         entries: [
           { date: '2026-07-03', item: 'Car seat pad', colour: 'Grey', qty: 52, unit: 'set', rate: 1.2, amount: 62.4 },
           { date: '2026-07-11', item: 'Car seat pad', colour: 'Black', qty: 120, unit: 'square pad', rate: 0.3, amount: 36.0 },
-          { date: '2026-07-24', item: 'Car seat pad', colour: 'Coffee', qty: 64, unit: 'long pad', rate: 0.6, amount: 38.4 },
+          { date: '2026-07-24', item: 'Car seat pad', colour: 'Coffee brown', qty: 64, unit: 'long pad', rate: 0.6, amount: 38.4 },
         ],
         totalAmount: 136.8,
       },

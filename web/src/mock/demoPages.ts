@@ -1,7 +1,7 @@
 // 自动生成,不要手改 —— 改了就不再是流水线真跑出来的结果。
 //   python demo/build_demo.py <照片目录>
 // 金额按示例工价表(e2e/rates.example.csv)算,不是厂里的真价。
-import { Glossary, RateEntry, ScannedPage } from '../types';
+import { FieldDefinition, Glossary, RateEntry, ScannedPage } from '../types';
 
 export const demoScannedPages: ScannedPage[] =
 [
@@ -432,7 +432,7 @@ export const demoScannedPages: ScannedPage[] =
             "confidence": 0.965
           },
           "colour": {
-            "value": "Coffee",
+            "value": "Coffee brown",
             "raw": "咖色",
             "confidence": 0.923
           }
@@ -573,7 +573,7 @@ export const demoScannedPages: ScannedPage[] =
             "confidence": 0.752
           },
           "colour": {
-            "value": "Coffee",
+            "value": "Coffee brown",
             "raw": "咖色",
             "confidence": 0.266
           }
@@ -899,7 +899,7 @@ export const demoScannedPages: ScannedPage[] =
             "confidence": 0.719
           },
           "colour": {
-            "value": "Natural",
+            "value": "Beige",
             "raw": "米色",
             "confidence": 0.146
           }
@@ -1265,7 +1265,7 @@ export const demoScannedPages: ScannedPage[] =
             "confidence": 0.999
           },
           "colour": {
-            "value": "Coffee",
+            "value": "Coffee brown",
             "raw": "咖色",
             "confidence": 0.821
           }
@@ -2038,10 +2038,10 @@ export const demoGlossary: Glossary =
     "紫色": "Purple",
     "粉": "Pink",
     "粉色": "Pink",
-    "咖": "Coffee",
-    "咖色": "Coffee",
-    "米": "Natural",
-    "米色": "Natural",
+    "咖": "Coffee brown",
+    "咖色": "Coffee brown",
+    "米": "Beige",
+    "米色": "Beige",
     "卡其黄": "Khaki",
     "卡其黄色": "Khaki"
   },
@@ -2053,3 +2053,85 @@ export const demoGlossary: Glossary =
     "个": "pc"
   }
 };
+
+export const demoFieldDefs: FieldDefinition[] =
+[
+  {
+    "id": "f_date",
+    "name": "Date",
+    "key": "date",
+    "type": "date",
+    "isRateKey": false,
+    "category": "recognition",
+    "required": true,
+    "helpText": "账本上的月/日(年份由系统补)"
+  },
+  {
+    "id": "f_qty",
+    "name": "Qty",
+    "key": "qty",
+    "type": "number",
+    "isRateKey": false,
+    "category": "recognition",
+    "required": true,
+    "helpText": "数量,可以写成 1+1+1"
+  },
+  {
+    "id": "f_unit",
+    "name": "Unit",
+    "key": "unit",
+    "type": "select",
+    "options": [
+      "set",
+      "square pad",
+      "long pad"
+    ],
+    "isRateKey": true,
+    "category": "recognition",
+    "required": true,
+    "helpText": "单位(颜色账的计价键)"
+  },
+  {
+    "id": "f_colour",
+    "name": "Colour",
+    "key": "colour",
+    "type": "select",
+    "options": [
+      "Black",
+      "White",
+      "Grey",
+      "Red",
+      "Yellow",
+      "Blue",
+      "Green",
+      "Purple",
+      "Pink",
+      "Coffee brown",
+      "Beige",
+      "Khaki"
+    ],
+    "isRateKey": false,
+    "category": "recognition",
+    "required": false
+  },
+  {
+    "id": "f_batch",
+    "name": "Material batch",
+    "key": "batch",
+    "type": "text",
+    "isRateKey": false,
+    "category": "note",
+    "required": false,
+    "helpText": "人工填,照片上没有"
+  },
+  {
+    "id": "f_qc",
+    "name": "QC remarks",
+    "key": "qc",
+    "type": "text",
+    "isRateKey": false,
+    "category": "note",
+    "required": false,
+    "helpText": "人工填,照片上没有"
+  }
+] as unknown as FieldDefinition[];

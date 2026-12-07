@@ -65,7 +65,7 @@ def build(src_dir: pathlib.Path) -> None:
                  "把 RATES_CSV 指到 e2e/rates.example.csv 再跑。")
     out_img = ROOT / "web" / "public" / "demo"
     out_img.mkdir(parents=True, exist_ok=True)
-    pages, item = [], unit_priced_items()[0]
+    pages, schemas, item = [], [], unit_priced_items()[0]
 
     for i, (rel, name, wid, worker, when, blurb) in enumerate(PAGES, 1):
         f = src_dir / rel
@@ -81,6 +81,7 @@ def build(src_dir: pathlib.Path) -> None:
         if not key:
             sys.exit(f"{rel}: 认不出版式")
         schema = P.LAYOUTS[key]["cols"]
+        schemas.append(schema)
         if "PRICE" in schema:
             # 见文件开头第 2 条。这一条不是建议,是闸门。
             sys.exit(f"拒绝 {rel}:这是有单价列的产品账,照片本身就带着真工价。")
@@ -121,20 +122,30 @@ def build(src_dir: pathlib.Path) -> None:
     # 这里写出去的是**示例**工价表(上面的闸门已经确认过),不是厂里的真价。
     rate_table = adapter.rate_table("en")
     glossary = adapter.glossary("en")
+    # 字段定义也一起写出去。前端原来自带一份**手打的**颜色下拉表,
+    # 平常被服务端这份覆盖掉,所以两边不一致看不出来 —— 改「蓝」的译名时
+    # 差点漏掉它,改「米」「咖」时又得再同步一次。同一份事实两个出处,
+    # 正是教训六。演示站带上真的这份之后,前端那张手打表就删了。
+    if len({tuple(s) for s in schemas}) != 1:
+        # 三页版式不同就只能按页发字段定义,现在的前端是全局一份。
+        sys.exit("演示页版式不一致,字段定义不能只发一份")
+    field_defs = adapter.field_defs(schemas[0], "en")
 
     ts = ROOT / "web" / "src" / "mock" / "demoPages.ts"
     ts.write_text(
         "// 自动生成,不要手改 —— 改了就不再是流水线真跑出来的结果。\n"
         "//   python demo/build_demo.py <照片目录>\n"
         "// 金额按示例工价表(e2e/rates.example.csv)算,不是厂里的真价。\n"
-        "import { Glossary, RateEntry, ScannedPage } from '../types';\n\n"
+        "import { FieldDefinition, Glossary, RateEntry, ScannedPage } from '../types';\n\n"
         "export const demoScannedPages: ScannedPage[] =\n"
         + json.dumps(pages, ensure_ascii=False, indent=2) + " as unknown as ScannedPage[];\n\n"
         "/** 演示站没有后端,这两样平常由 /api/config 发来。 */\n"
         "export const demoRateTable: RateEntry[] =\n"
         + json.dumps(rate_table, ensure_ascii=False, indent=2) + " as unknown as RateEntry[];\n\n"
         "export const demoGlossary: Glossary =\n"
-        + json.dumps(glossary, ensure_ascii=False, indent=2) + ";\n",
+        + json.dumps(glossary, ensure_ascii=False, indent=2) + ";\n\n"
+        "export const demoFieldDefs: FieldDefinition[] =\n"
+        + json.dumps(field_defs, ensure_ascii=False, indent=2) + " as unknown as FieldDefinition[];\n",
         encoding="utf-8")
     print(f"\n写出 {ts.relative_to(ROOT)} 和 {len(PAGES)} 张图到 web/public/demo/")
 

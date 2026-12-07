@@ -24,14 +24,20 @@ ITEM_EN  = {"防潮垫":"Moisture mat", "狗罩":"Dog cover", "雪挡":"Snow gua
             # 毛垫是后加的品类,当时漏了译名 —— 英文界面上只有它一个
             # 还显示中文。颜色账整本都是毛垫,所以这一条漏了格外显眼。
             "毛垫":"Car seat pad"}
-# 「蓝」原先译成 Navy —— 错的,而且和「方→sq m」是同一个毛病:
-# Navy 是藏青,一个具体色号;账上写的「蓝色」是泛指的蓝。
-# 译名**不许比原文多说一句话**:这一屏的用处是让读不懂账本的人知道
-# 纸上写了什么,不是替他猜厂里用的到底是哪种蓝。
-# (「米→Natural」「咖→Coffee」还没定,等问清楚厂里那两个到底是什么颜色。)
+# 译名**不许比原文多说一句话,也不许少说**。这一屏的用处是让读不懂
+# 账本的人知道纸上写了什么,不是替他猜厂里用的到底是哪种颜色。
+# 三条按这个标准改过(都跟厂里核实过):
+#   蓝 → Navy 改 Blue      Navy 是藏青,一个具体色号;账上写的是泛指的蓝。
+#                           和「方→sq m」同一个毛病:译名替纸做了决定。
+#   米 → Natural 改 Beige  Natural 在纺织里指「未染色」,是另一回事。米色就是米色。
+#   咖 → Coffee 改 Coffee brown
+#                           厂里说「和咖啡差不多颜色的棕色」。「咖」本来就是
+#                           「咖啡色」的简写,所以 Coffee 没说错,只是光写
+#                           Coffee 在英文里当颜色不够直白 —— 补一个 brown,
+#                           既保住纸上那个词的出处,又让人一眼知道是棕的。
 COLOR_EN = {"黑":"Black","白":"White","灰":"Grey","红":"Red","黄":"Yellow",
-            "蓝":"Blue","绿":"Green","紫":"Purple","粉":"Pink","咖":"Coffee",
-            "米":"Natural","卡其黄":"Khaki"}
+            "蓝":"Blue","绿":"Green","紫":"Purple","粉":"Pink","咖":"Coffee brown",
+            "米":"Beige","卡其黄":"Khaki"}
 # 「方」原先译成 sq m —— 错的,而且错得危险:那是**面积**,会让人以为
 # 工价按平方米算。方 = 方垫(前排主副驾各一个),条 = 长条垫(后排连着的),
 # 两方加一条等于一套。三个都是「数几件」,不是量尺寸。
@@ -127,8 +133,13 @@ def field_defs(schema, lang="zh"):
                     "isRateKey":True,"category":"recognition","required":True,
                     "helpText":"单位(颜色账的计价键)"})
     if "COLOR" in schema:
+        # 去重:词表里「卡其黄」和「卡其黄色」是两条(两种写法都要认得),
+        # 但译过来都是 Khaki —— 直接列出去,下拉框里就会出现两个一模一样的
+        # 选项。词表要宽,给人看的列表要干净,这是两件事。
+        # dict.fromkeys 保序,别换成 set。
         out.append({"id":"f_colour","name":"Colour","key":"colour","type":"select",
-                    "options":[display("COLOR",c,lang) for c in P.COLORS if len(c)>1],
+                    "options":list(dict.fromkeys(
+                        display("COLOR",c,lang) for c in P.COLORS if len(c)>1)),
                     "isRateKey":False,"category":"recognition","required":False})
     if "PRICE" in schema:
         out.append({"id":"f_wrate","name":"Rate on page","key":"writtenRate","type":"text",
